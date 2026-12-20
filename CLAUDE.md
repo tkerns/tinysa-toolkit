@@ -15,8 +15,9 @@ original spectrum analyzer functionality accessible.
   rows for now; a custom tile interface is decided after more testing on the device.
 - Milestone 4 (done 2026-12-19): Harmonic Check, toolkit 0.3.0, bench tested by Tom against the
   IFR 1600.
-- Milestone 5 (current): analyzer distortion check in Harmonic Check and RF Calculator, toolkit
-  0.4.0 (one release, tested together).
+- Milestone 5 (done 2026-12-20): analyzer distortion check in Harmonic Check and RF Calculator,
+  toolkit 0.4.0 (tag `toolkit-v0.4.0`), bench tested by Tom against the IFR 1600.
+- Next: Spectral Purity (investigation).
 - `docs/roadmap.md` is the canonical feature checklist (Planned / Implemented / Bench-tested /
   Validated): update it with every milestone and every test Tom reports.
 - Feature work (later, each evaluated for feasibility first): repeater testing, harmonics,
