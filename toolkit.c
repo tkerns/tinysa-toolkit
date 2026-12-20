@@ -228,6 +228,81 @@ static struct {
   hc_harmonic_t h[HC_HARMONICS];          // h[0] is H2
 } hc;
 
+// ---- Distortion check -----------------------------------------------------------------------
+// A strong input makes harmonics in the analyzer itself. Those depend on the level at its mixer,
+// harmonics of the transmitter do not: with 10 dB more input attenuation an analyzer-made 2nd
+// harmonic drops about 10 dB relative to the fundamental (a 3rd about 20 dB), a harmonic present
+// at the input keeps its dBc value. The check measures every harmonic with the attenuation in use
+// (baseline) and with up to 10 dB more (test), and compares. It never lowers the attenuation.
+// A stable value is consistent with a harmonic at the input, it does not prove it (the attenuator,
+// cables or an amplifier can make harmonics too); a drop is suspected analyzer distortion.
+
+#define DC_STEP_X2        20              // half dB: the 10 dB step
+#define DC_MIN_STEP_X2    12              // half dB: no check with less than 6 dB of range left
+#define DC_MAX_X2         63              // half dB: 31.5 dB, the attenuator's maximum
+#define DC_SWEEPS         3               // sweeps averaged in each phase
+#define DC_STABLE_DB      1.5f            // |change| up to this: stable
+#define DC_SUSPECT_PART   0.3f            // change of -0.3 x step or more: suspected distortion
+
+enum { DC_OFF, DC_BASE, DC_TEST, DC_DONE };          // phases
+enum { DC_NONE, DC_INCONCLUSIVE, DC_STABLE, DC_SUSPECT };   // result of a harmonic
+
+static struct {
+  uint8_t phase;                          // DC_OFF .. DC_DONE
+  uint8_t count;                          // valid sweeps in this phase, the settling ones included
+  uint8_t ok;                             // bit k: H(k+2) clearly measured in every sweep so far
+  bool    saved_auto;                     // attenuation state at the start, restored at the end
+  uint8_t saved_step;
+  int16_t saved_x2;
+  int16_t set_x2;                         // the attenuation the check set: anything else was set
+                                          // elsewhere (a USB command) and is not overridden
+  uint8_t step_x2;                        // the step used, half dB
+  bool    restored;                       // the saved attenuation was put back
+  const char *note;                       // why the check ended without a full result
+  float   fund_sum[2], fund_min[2], fund_max[2];    // fundamental at the input, per phase
+  float   sum[2][HC_HARMONICS];           // sums of the dBc values, per phase
+  uint8_t result[HC_HARMONICS];
+} dc;
+
+static bool dc_running(void)
+{
+  return dc.phase == DC_BASE || dc.phase == DC_TEST;
+}
+
+// Put the attenuation back as it was at the start, through upstream's set_attenuation(): that
+// sets attenuate_x2 and marks the settings dirty, so the first point of the next sweep writes the
+// attenuator (PE4302) and recalculates the level correction (sweep setup in sa_core.c). Then the
+// auto/manual flag and the step switch are put back as they were. If the attenuation is no longer
+// what the check set, someone changed it (a USB command): leave their setting alone.
+static void dc_restore(void)
+{
+  if (!dc_running())
+    return;
+  dc.restored = false;
+  if (setting.mode == M_LOW && !setting.auto_attenuation && setting.attenuate_x2 == dc.set_x2) {
+    dc.restored = true;
+    set_attenuation(dc.saved_x2 / 2.0f);
+    setting.atten_step = dc.saved_step;
+    setting.auto_attenuation = dc.saved_auto;   // auto continues from the saved value
+  }
+}
+
+// End a running check: restore, then show why (note) or go back to live results (note NULL).
+static void dc_stop(const char *note)
+{
+  if (!dc_running())
+    return;
+  dc_restore();
+  if (note) {
+    for (int k = 0; k < HC_HARMONICS; k++)
+      dc.result[k] = dc.result[k] == DC_NONE ? DC_NONE : DC_INCONCLUSIVE;
+    dc.note = note;
+    dc.phase = DC_DONE;
+  } else {
+    dc.phase = DC_OFF;
+  }
+}
+
 static const menuitem_t menu_toolkit_harm[];
 
 // The results page is drawn by this code instead of the spectrum: isFullScreenMode() (ui.c) asks
@@ -288,6 +363,8 @@ static int hc_peak_index(void)
 // EXTERNAL GAIN is not touched here: it is cleared on entry and set with the EXT GAIN button.
 static void hc_defaults(void)
 {
+  dc_stop(NULL);                          // a running distortion check gives its attenuation back
+  dc.phase = DC_OFF;
   reset_settings(M_LOW);
   set_refer_output(-1);
   sweep_mode |= SWEEP_ENABLE;             // a HOLD ends with any new step
@@ -347,12 +424,122 @@ static void hc_measure(freq_t f0)
   hc_set_state(HC_MEASURE);
 }
 
+// Compare the two phases, after the attenuation is restored.
+static void dc_finish(void)
+{
+  const float step = dc.step_x2 / 2.0f;
+  dc_restore();
+  dc.phase = DC_DONE;
+  dc.note = NULL;
+  float mean[2];
+  bool fund_ok = true;
+  for (int p = 0; p < 2; p++) {
+    mean[p] = dc.fund_sum[p] / DC_SWEEPS;
+    if (dc.fund_max[p] - dc.fund_min[p] > DC_STABLE_DB)
+      fund_ok = false;                    // the fundamental moved within a phase
+  }
+  if (mean[1] - mean[0] > DC_STABLE_DB || mean[0] - mean[1] > DC_STABLE_DB)
+    fund_ok = false;                      // the corrected fundamental changed with the step
+  if (!fund_ok)
+    dc.note = "Fundamental not stable: inconclusive.";
+  for (int k = 0; k < HC_HARMONICS; k++) {
+    if (dc.result[k] == DC_NONE)
+      continue;                           // out of range
+    const float d = (dc.sum[1][k] - dc.sum[0][k]) / DC_SWEEPS;
+    dc.sum[1][k] = d;                     // kept for the display: the change in dB
+    if (!fund_ok || !(dc.ok & (1 << k)))
+      dc.result[k] = DC_INCONCLUSIVE;     // not clearly measured in every sweep of both phases
+    else if (d <= DC_STABLE_DB && d >= -DC_STABLE_DB)
+      dc.result[k] = DC_STABLE;
+    else if (d <= -DC_SUSPECT_PART * step)
+      dc.result[k] = DC_SUSPECT;
+    else
+      dc.result[k] = DC_INCONCLUSIVE;
+  }
+}
+
+// One valid sweep of a running check: skip the settling sweeps, then add up DC_SWEEPS sweeps.
+static void dc_collect(void)
+{
+  const int p = dc.phase == DC_BASE ? 0 : 1;
+  const int settle = p == 0 ? 1 : 2;      // after the step: 2, the first may have started before
+  if (++dc.count <= settle)
+    return;
+  for (int k = 0; k < HC_HARMONICS; k++) {
+    if (hc.h[k].status != HC_MEASURED)
+      dc.ok &= ~(1 << k);
+    else
+      dc.sum[p][k] += hc.h[k].level - hc.in0;
+  }
+  dc.fund_sum[p] += hc.in0;
+  if (hc.in0 < dc.fund_min[p]) dc.fund_min[p] = hc.in0;
+  if (hc.in0 > dc.fund_max[p]) dc.fund_max[p] = hc.in0;
+  if (dc.count < settle + DC_SWEEPS)
+    return;
+  if (p == 0) {                           // baseline done: the step
+    set_attenuation((dc.set_x2 + dc.step_x2) / 2.0f);
+    dc.set_x2 = setting.attenuate_x2;
+    dc.phase = DC_TEST;
+    dc.count = 0;
+    hc.full = true;
+  } else {
+    dc_finish();
+    hc.full = hc.menu_dirty = true;
+  }
+}
+
+// DIST CHECK pressed: check the conditions, save the attenuation state, fix the attenuation.
+static void dc_start(void)
+{
+  if (hc.state != HC_MEASURE || !hc.valid) {
+    drawMessageBox("Distortion check", "Needs a valid measurement", 2000);
+    hc.full = true;
+    return;
+  }
+  if (setting.extra_lna || setting.atten_step) {
+    drawMessageBox("Distortion check", "Not with LNA or step attenuator", 2000);
+    hc.full = true;
+    return;
+  }
+  int step = DC_MAX_X2 - setting.attenuate_x2;
+  if (step > DC_STEP_X2)
+    step = DC_STEP_X2;
+  if (step < DC_MIN_STEP_X2) {
+    drawMessageBox("Not enough attenuator range", "Add external attenuation", 3000);
+    hc.full = true;
+    return;
+  }
+  dc.saved_auto = setting.auto_attenuation;
+  dc.saved_step = setting.atten_step;
+  dc.saved_x2 = setting.attenuate_x2;
+  set_attenuation(setting.attenuate_x2 / 2.0f);   // manual, same value: auto cannot change it now
+  dc.set_x2 = setting.attenuate_x2;
+  dc.step_x2 = step;
+  dc.count = 0;
+  dc.ok = 0xFF;
+  dc.note = NULL;
+  for (int p = 0; p < 2; p++) {
+    dc.fund_sum[p] = 0;
+    dc.fund_min[p] = 1000;
+    dc.fund_max[p] = -1000;
+    for (int k = 0; k < HC_HARMONICS; k++)
+      dc.sum[p][k] = 0;
+  }
+  for (int k = 0; k < HC_HARMONICS; k++)
+    dc.result[k] = hc.h[k].status == HC_OUT_OF_RANGE ? DC_NONE : DC_INCONCLUSIVE;
+  sweep_mode |= SWEEP_ENABLE;             // no HOLD during the check
+  dc.phase = DC_BASE;
+  hc.full = hc.menu_dirty = true;
+}
+
 // Called after every complete sweep of a measurement: check the fundamental, then each harmonic.
 static void hc_analyze(void)
 {
   const float *v = measured[TRACE_ACTUAL];
   const band_t *b0 = &setting.bands[0];
   const int i0 = markers[0].index;
+  if (dc.phase == DC_DONE)
+    return;                               // the check result stays on the page until LIVE
   if (hc.sweeps < 255)
     hc.sweeps++;
   hc.dirty = true;
@@ -367,6 +554,8 @@ static void hc_analyze(void)
   if (!hc.valid) {
     for (int i = 1; i < MARKERS_MAX; i++) // no stale harmonic markers on the spectrum either
       markers[i].enabled = M_DISABLED;
+    if (dc_running() && hc.sweeps >= 2)
+      dc_stop("Fundamental lost during the check.");
     return;
   }
   hc.f_meas = markers[0].frequency;       // interpolated by upstream's peak tracking
@@ -376,7 +565,7 @@ static void hc_analyze(void)
   // outside its band and wrongly show as not detected. Then set the bands up again around the
   // measured frequency (of the same carrier, inside band 0), and wait for the next sweeps.
   const freq_t diff = hc.f_meas > hc.f0 ? hc.f_meas - hc.f0 : hc.f0 - hc.f_meas;
-  if (diff * (HC_HARMONICS + 1) > HC_HALF_SPAN / 4) {
+  if (!dc_running() && diff * (HC_HARMONICS + 1) > HC_HALF_SPAN / 4) {   // not during a check
     hc_measure((hc.f_meas + 50) / 100 * 100);
     return;
   }
@@ -398,14 +587,24 @@ static void hc_analyze(void)
     else
       h->status = HC_NOT_DETECTED;
   }
+  if (dc_running())
+    dc_collect();
 }
 
 static void hc_sweep_done(void)
 {
   if (hc.state != HC_FIND_WIDE && hc.state != HC_FIND_ZOOM && hc.state != HC_MEASURE)
     return;                               // nothing to do with the sweep
+  // A running check: attenuation changed elsewhere (a USB command)? Then stop without restoring,
+  // so that new setting stays.
+  if (dc_running() && (setting.auto_attenuation || setting.attenuate_x2 != dc.set_x2)) {
+    dc_stop("Attenuation changed elsewhere: check cancelled.");
+    hc.full = hc.menu_dirty = true;
+  }
   // Settings changed elsewhere (a USB command, ...): the results would not mean anything.
   if (setting.mode != M_LOW || (hc.state == HC_MEASURE && (setting.measurement != M_IMD || !setting.multi_band))) {
+    dc_stop(NULL);                        // restores only an attenuation that is still the check's
+    dc.phase = DC_OFF;
     hc.msg = "Settings were changed elsewhere.";
     hc_set_state(HC_START);
     return;
@@ -560,6 +759,33 @@ static void hc_draw_row(int k)
   hc_fill(y, HC_ROW_H);
   plot_printf(buf, sizeof buf, "H%d", n);
   hc_text(8, y + 3, fg, buf);
+  if (dc.phase == DC_DONE && h->status != HC_OUT_OF_RANGE) {
+    // Distortion check result: the baseline dBc (when it was clearly measured in every
+    // baseline sweep of a complete check), then the verdict and the change with the step.
+    const bool have = dc.note == NULL && (dc.ok & (1 << k));
+    const freq_t f = hc.f_meas * n;
+    plot_printf(buf, sizeof buf, "%u.%03u MHz", (uint32_t)(f / 1000000), (uint32_t)((f % 1000000) / 1000));
+    hc_text(HC_COL_FREQ, y + 3, have ? LCD_FG_COLOR : LCD_DARK_GREY, buf);
+    if (have)
+      plot_printf(buf, sizeof buf, "%.1f dBc", dc.sum[0][k] / DC_SWEEPS);
+    else
+      plot_printf(buf, sizeof buf, "--");
+    hc_text(HC_COL_LEVEL, y + 3, have ? LCD_FG_COLOR : LCD_DARK_GREY, buf);
+    switch (dc.result[k]) {
+    case DC_STABLE:
+      plot_printf(buf, sizeof buf, "stable %+.1f", dc.sum[1][k]);
+      hc_small(HC_BAR_X, y + 5, LCD_FG_COLOR, buf);
+      break;
+    case DC_SUSPECT:
+      plot_printf(buf, sizeof buf, "SUSPECT %+.1f", dc.sum[1][k]);
+      hc_small(HC_BAR_X, y + 5, LCD_TRACE_1_COLOR, buf);
+      break;
+    default:
+      hc_small(HC_BAR_X, y + 5, LCD_DARK_GREY, "inconclusive");
+      break;
+    }
+    return;
+  }
   const freq_t f = (hc.valid ? hc.f_meas : hc.f0) * n;
   plot_printf(buf, sizeof buf, "%u.%03u MHz", (uint32_t)(f / 1000000), (uint32_t)((f % 1000000) / 1000));
   hc_text(HC_COL_FREQ, y + 3, fg, buf);
@@ -586,9 +812,42 @@ static void hc_draw_row(int k)
   }
 }
 
+// Footer while a distortion check runs or its result is shown (the line above the warnings).
+static void dc_draw_footer(void)
+{
+  char buf[64];
+  const float a = dc.saved_x2 / 2.0f, b = (dc.saved_x2 + dc.step_x2) / 2.0f;
+  hc_fill(HC_FOOT_Y, HC_FOOT_H);
+  if (dc.phase == DC_BASE)
+    plot_printf(buf, sizeof buf, "Distortion check: baseline, attenuation %.1f dB", a);
+  else if (dc.phase == DC_TEST)
+    plot_printf(buf, sizeof buf, "Distortion check: attenuation %.1f dB (+%.1f)", b, b - a);
+  else
+    plot_printf(buf, sizeof buf, "Check +%.1f dB (%.1f to %.1f dB), %s", b - a, a, b,
+                dc.restored ? "restored" : "not restored");
+  hc_small(8, HC_FOOT_Y, LCD_FG_COLOR, buf);
+  if (dc.phase != DC_DONE)
+    return;
+  hc_fill(HC_FOOT_Y + HC_FOOT_H, 2 * HC_FOOT_H);
+  if (dc.note) {
+    hc_small(8, HC_FOOT_Y + HC_FOOT_H, LCD_TRACE_1_COLOR, dc.note);
+  } else {
+    hc_small(8, HC_FOOT_Y + HC_FOOT_H, LCD_DARK_GREY, "SUSPECT: suspected analyzer distortion, not proof.");
+  }
+  hc_small(8, HC_FOOT_Y + 2 * HC_FOOT_H, LCD_DARK_GREY, "stable: consistent with an input harmonic, not proof.");
+}
+
 static void hc_draw_measure(void)
 {
   char buf[64];
+  if (dc.phase == DC_DONE) {              // frozen: the distortion check result
+    hc_draw_big_freq(hc.f_meas, LCD_FG_COLOR);
+    hc_draw_levels(hc.in0, true);
+    for (int k = 0; k < HC_HARMONICS; k++)
+      hc_draw_row(k);
+    dc_draw_footer();
+    return;
+  }
   if (hc.valid) {
     hc_draw_big_freq(hc.f_meas, LCD_FG_COLOR);
   } else {
@@ -608,6 +867,10 @@ static void hc_draw_measure(void)
   }
   for (int k = 0; k < HC_HARMONICS; k++)
     hc_draw_row(k);
+  if (dc_running()) {
+    dc_draw_footer();
+    return;
+  }
   hc_fill(HC_FOOT_Y, HC_FOOT_H);
   plot_printf(buf, sizeof buf, "RBW %.1f kHz   bands +/-100 kHz   sweep %d%s",
               actual_rbw_x10 / 10.0f, hc.sweeps, hc.sweeps == 255 ? "+" : "");
@@ -629,10 +892,13 @@ static void hc_draw(bool full)
   case HC_FIND_WIDE:
   case HC_FIND_ZOOM: status = "SEARCHING"; break;
   case HC_CONFIRM:   status = "CONFIRM"; break;
-  case HC_MEASURE:   status = is_paused() ? "HOLD" : "RUN"; break;
+  case HC_MEASURE:
+    status = dc.phase == DC_BASE ? "DIST CHECK 1/2" : dc.phase == DC_TEST ? "DIST CHECK 2/2"
+           : dc.phase == DC_DONE ? "CHECK RESULT" : is_paused() ? "HOLD" : "RUN";
+    break;
   default:           status = "SET FUNDAMENTAL"; break;
   }
-  if (hc.state == HC_MEASURE && is_paused())
+  if (hc.state == HC_MEASURE && (is_paused() || dc.phase != DC_OFF))
     ili9341_set_foreground(LCD_TRACE_1_COLOR);
   ili9341_drawstring_10x14(status, HC_W - 8 - hc_width(status), 5);
 
@@ -696,6 +962,15 @@ void toolkit_process(bool completed)
   // or message box closed, so draw the page again, and clear it.
   const bool full = !hc.shown || hc.full || (redraw_request & REDRAW_AREA);
   redraw_request &= ~REDRAW_AREA;
+  if (full) {
+    // Upstream's side menu leaves parts of its column alone: the title row (a button without a
+    // border is not filled) and the bottom 10 lines (cleared only down to NO_WATERFALL). Over the
+    // spectrum that is fine, it redraws everything; here its labels would stay. Clear the
+    // column and draw the menu again.
+    ili9341_set_background(LCD_BG_COLOR);
+    ili9341_fill(HC_W, 0, LCD_WIDTH - HC_W, LCD_HEIGHT);
+    hc.menu_dirty = true;
+  }
   if (full || hc.dirty)
     hc_draw(full);
   if (hc.menu_dirty)
@@ -708,6 +983,8 @@ void toolkit_process(bool completed)
 
 static void hc_leave(void)
 {
+  dc_stop(NULL);
+  dc.phase = DC_OFF;
   hc.state = HC_OFF;                      // the analyzer keeps the harmonic sweep, as Band Scan
   sweep_mode |= SWEEP_ENABLE;             // no HOLD left behind
 }
@@ -737,7 +1014,9 @@ static UI_FUNCTION_ADV_CALLBACK(menu_hc_run_acb)
     case HC_CONFIRM:   t = "USE\nTHIS"; break;
     case HC_FIND_WIDE:
     case HC_FIND_ZOOM: t = "STOP\nFIND"; break;
-    case HC_MEASURE:   t = is_paused() ? "RUN" : "HOLD"; break;
+    case HC_MEASURE:
+      t = dc_running() ? "CANCEL\nCHECK" : dc.phase == DC_DONE ? "LIVE" : is_paused() ? "RUN" : "HOLD";
+      break;
     default:           b->fg = LCD_DARK_GREY; break;   // nothing to hold yet
     }
     plot_printf(b->text, sizeof b->text, "%s", t);
@@ -753,10 +1032,34 @@ static UI_FUNCTION_ADV_CALLBACK(menu_hc_run_acb)
     hc_set_state(HC_START);
     break;
   case HC_MEASURE:
-    toggle_sweep();                       // HOLD freezes sweep and results, RUN continues
-    hc.dirty = hc.menu_dirty = true;
+    if (dc_running()) {                   // CANCEL CHECK: attenuation back, live results
+      dc_stop(NULL);
+      hc.sweeps = 0;
+      hc.full = hc.menu_dirty = true;
+    } else if (dc.phase == DC_DONE) {     // LIVE: leave the check result
+      dc.phase = DC_OFF;
+      hc.sweeps = 0;
+      hc.full = hc.menu_dirty = true;
+    } else {
+      toggle_sweep();                     // HOLD freezes sweep and results, RUN continues
+      hc.dirty = hc.menu_dirty = true;
+    }
     break;
   }
+}
+
+static UI_FUNCTION_ADV_CALLBACK(menu_hc_dist_acb)
+{
+  (void)item;
+  (void)data;
+  if (b) {
+    if (hc.state != HC_MEASURE || !hc.valid || dc.phase != DC_OFF)
+      b->fg = LCD_DARK_GREY;              // not available now
+    plot_printf(b->text, sizeof b->text, "DIST\nCHECK");
+    return;
+  }
+  if (dc.phase == DC_OFF)
+    dc_start();
 }
 
 static UI_FUNCTION_CALLBACK(menu_hc_freq_cb)
@@ -789,6 +1092,10 @@ static UI_FUNCTION_ADV_CALLBACK(menu_hc_gain_acb)
   if (b) {
     plot_printf(b->text, sizeof b->text, "EXT GAIN\n%+.1fdB", setting.external_gain);
     return;
+  }
+  if (dc_running()) {
+    dc_stop(NULL);
+    hc.sweeps = 0;
   }
   kp_help_text = "40 dB attenuator: -40";
   ui_mode_keypad(KM_EXT_GAIN);            // as LEVEL > EXTERNAL GAIN
@@ -824,6 +1131,7 @@ static const menuitem_t menu_toolkit_harm[] = {
   { MT_ADV_CALLBACK, 0, MT_CUSTOM_LABEL,    menu_hc_run_acb },
   { MT_CALLBACK,     0, "FUND\nFREQ",       menu_hc_freq_cb },
   { MT_CALLBACK,     0, "AUTO\nFIND",       menu_hc_find_cb },
+  { MT_ADV_CALLBACK, 0, MT_CUSTOM_LABEL,    menu_hc_dist_acb },
   { MT_ADV_CALLBACK, 0, MT_CUSTOM_LABEL,    menu_hc_gain_acb },
   { MT_CALLBACK,     0, "SPECTRUM",         menu_hc_spectrum_cb },
   { MT_CALLBACK,     0, "TOOLKIT\nHOME",    menu_hc_home_cb },

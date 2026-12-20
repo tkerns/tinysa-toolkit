@@ -11,7 +11,7 @@ Classic main menu (level 0)          MODE screen
   ... MODE, TOOLKIT  ───────┐          ... Calibration Output, tinySA Toolkit ──┐
                             v                                                   v
                  Toolkit home (level 1, full screen)
-                   tinySA Toolkit 0.3.0
+                   tinySA Toolkit 0.4.0
                    Band Scan  >
                    Harmonic Check  >             -> Harmonic Check (below)
                    < Classic analyzer            -> classic main menu
@@ -105,8 +105,9 @@ The results page takes the 400 pixels left of a side menu:
 | HARMONIC CHECK                       RUN |HARMONICS |
 | 146.5200 MHz            (large)          | HOLD     |  RUN while held, USE THIS to confirm,
 | Fundamental at input: -27.4 dBm          | FUND FREQ|  STOP FIND while searching
-| At the source: +12.6 dBm (EXT GAIN -40 dB)| AUTO FIND|
-| H   Frequency    Level (dBc)             | EXT GAIN |  -40.0dB
+| At the source: +12.6 dBm (EXT GAIN -40)  | AUTO FIND|
+| H   Frequency    Level (dBc)             |DIST CHECK|
+|                                          | EXT GAIN |  -40.0dB
 | H2  293.041 MHz  -63.4 dBc  ======       | SPECTRUM |
 | H3  439.562 MHz  ~-78.2 dBc ==           | TOOLKIT  |
 | H4  586.083 MHz  N/D  (thr. -82 dBc)     | HOME     |
@@ -131,11 +132,13 @@ The results page takes the 400 pixels left of a side menu:
 4. **EXT GAIN** opens the upstream EXTERNAL GAIN keypad. It is named as upstream names it, with
    its sign: a 40 dB attenuator is -40 dB. The dBc values do not depend on it; the source level
    does. Its value is always on the page.
-5. **SPECTRUM** closes the side menu and shows the normal spectrum, with upstream's harmonic
+5. **DIST CHECK** runs the analyzer distortion check (below). During it the first button is
+   **CANCEL CHECK**, afterwards **LIVE** leaves the result and measures again.
+6. **SPECTRUM** closes the side menu and shows the normal spectrum, with upstream's harmonic
    markers. A touch or a jog press opens the side menu, and with it the results page, again.
    Touching the results page (outside the side menu) or moving the jog past the last button
    also shows the spectrum, as everywhere in the upstream menus.
-6. **TOOLKIT HOME** and **CLASSIC MENU** leave Harmonic Check (a HOLD is ended). The analyzer
+7. **TOOLKIT HOME** and **CLASSIC MENU** leave Harmonic Check (a HOLD is ended). The analyzer
    keeps the harmonic sweep, as Band Scan keeps the band.
 
 ### Measurement
@@ -196,8 +199,7 @@ only after it has reached the input.
 - **The analyzer's own harmonics.** A strong input makes harmonics in the tinySA itself. The
   specification gives no figure for them (70 dB spur free dynamic range at 30 kHz RBW, 1 dB
   compression at -1 dBm); readings below roughly -60 to -70 dBc may come from the analyzer. Keep
-  the fundamental below -25 dBm at the input. (Planned: check this by changing the internal
-  attenuation by 10 dB; a real harmonic keeps its dBc value.)
+  the fundamental below -25 dBm at the input, and use DIST CHECK (below).
 - **Unmodulated carrier.** With FM the n-th harmonic has n times the deviation and reads low in
   the few kHz RBW.
 - **Frequency range.** Without ULTRA nothing above 800 MHz: 2 m gives H2 - H5, 70 cm none.
@@ -209,6 +211,48 @@ only after it has reached the input.
   band 0 or too close to its edge, and the page says the fundamental is not found.
 - **Sweep time** about one second per result (8 bands of 200 kHz at a few kHz RBW); not measured
   on the device yet.
+
+### Analyzer distortion check (DIST CHECK)
+
+Harmonics made in the analyzer's own front end depend on the level at its mixer; harmonics of
+the transmitter do not. With 10 dB more input attenuation, an analyzer-made 2nd harmonic drops
+about 10 dB relative to the fundamental (a 3rd about 20 dB), while a harmonic present at the
+input keeps its dBc value (the analyzer corrects its levels for the attenuation).
+
+Available while a measurement is running and its fundamental is valid:
+
+1. Saves the attenuation (value, auto/manual, step switch), then fixes it at its current value
+   (manual), so automatic attenuation cannot change it during the check.
+2. Step: 10 dB, or what is left up to the 31.5 dB maximum. It never lowers the attenuation (that
+   would put more signal into the mixer). Refused with less than 6 dB of range left ("add
+   external attenuation"), and with the LNA on.
+3. Baseline: 1 settling sweep, then 3 sweeps averaged. Test: attenuation + step, 2 settling
+   sweeps, 3 sweeps averaged. Same bands and RBW; only the attenuation changes. About 9 sweeps.
+4. Restores the attenuation, then shows the result (header CHECK RESULT) until **LIVE**.
+
+Each harmonic, by its dBc change d (test minus baseline):
+
+| Result | Rule | Meaning |
+|---|---|---|
+| **stable** | \|d\| <= 1.5 dB | consistent with a harmonic present at the input. Not proof: an attenuator, cables or an amplifier stage can make harmonics too |
+| **SUSPECT** | d <= -0.3 x step (-3 dB for 10 dB) | suspected analyzer distortion, not proof |
+| **inconclusive** | anything else, or not clearly measured (10 dB over its floor) in every sweep of both phases | no statement. A harmonic that drops below the detection threshold with the step is inconclusive, never "analyzer" |
+
+The whole check is inconclusive when the corrected fundamental moves more than 1.5 dB within a
+phase or between the phases, or the fundamental is lost in any sweep.
+
+Restoring: through upstream's `set_attenuation()` with the saved value, which marks the settings
+dirty, so the first point of the next sweep writes the attenuator (PE4302) and recalculates the
+level correction; then the auto/manual flag is set back, and automatic attenuation continues
+from the saved value. That happens on every way out: end of the check, CANCEL CHECK, a lost
+fundamental, FUND FREQ, AUTO FIND, EXT GAIN, TOOLKIT HOME, CLASSIC MENU. The check notices an
+attenuation changed elsewhere (a USB command, after each sweep): it then stops and keeps that
+new setting ("not restored"). SPECTRUM is allowed during the check. The attenuation is not saved
+in flash, so a power cycle also ends it.
+
+Limits: 10 dB more attenuation raises the noise floor 10 dB, so a harmonic needs about 20 dB
+over its floor to be compared; weaker ones come out inconclusive. Strong inputs that already use
+more than 25.5 dB of attenuation cannot be checked (add external attenuation).
 
 ## How it is built
 
@@ -239,6 +283,28 @@ callback or a sweep and needs no locking. The results page is shown while its si
 closed `toolkit_process()` requests a full redraw so the spectrum comes back. While the page is
 shown `draw_all()` returns early and leaves `REDRAW_AREA` set; `toolkit_process()` takes that as
 "redraw the page" (a keypad or message box was closed) and clears it.
+
+## Resources (0.4.0, against 0.3.0)
+
+Clean equivalent build (`make TOOLKIT_COMMIT=0000000`).
+
+| | 0.3.0 | 0.4.0 | Change |
+|---|---|---|---|
+| Firmware (`flash0`) | 220,132 B | 222,860 B | +2,728 B (22.4 KB still free) |
+| `.text` (code) | 165,272 B | 167,368 B | +2,096 B |
+| `.rodata` (menus, text) | 47,204 B | 47,836 B | +632 B |
+| `.bss` (RAM) | 30,496 B | 30,600 B | +104 B: the distortion check state (`dc`) |
+| Free RAM (ChibiOS heap) | 5,024 B | 4,920 B | -104 B |
+| Compiler warnings | 8 | 8 | 0 |
+
+Stack: deepest new path `Thread1` (48) -> `toolkit_process` (136) -> `dc_draw_footer` (136) ->
+`plot_printf` (24) -> `chvprintf` (120), about 470 B of 1,224 B, still below upstream's own
+drawing path.
+
+Display fix: upstream's side menu does not fill a title row (no border) and clears its column
+only down to `NO_WATERFALL` (y 310); over the spectrum that is redrawn anyway, but on the
+results page old spectrum labels stayed above and below the buttons. A full redraw of the page
+now clears the whole column and draws the menu again.
 
 ## Resources (0.3.0, against 0.2.0)
 
