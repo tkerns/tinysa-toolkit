@@ -11,9 +11,10 @@ Classic main menu (level 0)          MODE screen
   ... MODE, TOOLKIT  ───────┐          ... Calibration Output, tinySA Toolkit ──┐
                             v                                                   v
                  Toolkit home (level 1, full screen)
-                   tinySA Toolkit 0.4.0
+                   tinySA Toolkit 0.5.0
                    Band Scan  >
                    Harmonic Check  >             -> Harmonic Check (below)
+                   Spectral Purity >             -> Spectral Purity (below)
                    RF Calculator   >             -> RF Calculator (below)
                    < Classic analyzer            -> classic main menu
                             |
@@ -255,6 +256,65 @@ Limits: 10 dB more attenuation raises the noise floor 10 dB, so a harmonic needs
 over its floor to be compared; weaker ones come out inconclusive. Strong inputs that already use
 more than 25.5 dB of attenuation cannot be checked (add external attenuation).
 
+## Spectral Purity
+
+The strongest unwanted signals close to a carrier: PLL reference spurs, hum and noise
+sidebands, synthesizer products. It is the second mode of the Harmonic Check page and shares
+its fundamental entry (FUND FREQ, AUTO FIND + USE THIS), level lines and warnings, HOLD/RUN,
+EXT GAIN (cleared on entry), SPECTRUM, TOOLKIT HOME and CLASSIC MENU. The fifth button is
+**SPAN** (200 kHz, 2 MHz, 20 MHz total, centred on the carrier) instead of DIST CHECK.
+
+```
+SPECTRAL PURITY                     RUN | PURITY   |
+146.5200 MHz             (large)        | HOLD     |
+Fundamental at input: -30.3 dBm         | FUND FREQ|
+EXT GAIN 0 dB: no attenuator correction | AUTO FIND|
+#  MHz        Offset      Level (dBc)   | SPAN 2MHz|
+1  146.5450   +25.0 kHz   -58.2 dBc     | EXT GAIN |
+2  146.4950   -25.0 kHz   -59.0 dBc     | SPECTRUM |
+3  No additional peaks detected.        | TOOLKIT  |
+Carrier excluded -35.6 kHz .. +35.6 kHz | CLASSIC  |
+RBW 10.0 kHz   span 2 MHz   sweep 12
+dBc: relative to the carrier. No pass/fail.
+Includes the analyzer's own phase noise and spurs.
+```
+
+Measurement, every sweep (one plain sweep of 450 points, automatic RBW: about 1 kHz at 200 kHz,
+10 kHz at 2 MHz, 100 kHz at 20 MHz):
+
+1. **Carrier.** Right after a setup (USE THIS, FUND FREQ, SPAN) the strongest point within
+   +/-10 % of the span around the given frequency. After that the carrier is *locked*: it is only
+   searched within +/-3 points (at least one RBW) of where it was in the last valid sweep, so a
+   slow drift is followed and a jump to a signal further away is not.
+   What the lock does not catch: at the setup the strongest signal within +/-10 % of the span is
+   taken (check the frequency shown); once locked, a different signal inside the +/-3 point
+   window (for example the carrier switched off with a spur or another transmitter right next
+   to it) is accepted as the carrier if it is 20 dB above the floor. The lock follows frequency
+   only, not level or identity. It must be 20 dB above the noise
+   floor (median of the sweep), else "CARRIER NOT FOUND: no results" and nothing is shown. A
+   carrier more than 1/10 of the span off centre gets the sweep set up again around it (lock kept).
+2. **Excluded zone.** The carrier +/-5 RBW (filter skirt), then further out on each side as long
+   as the skirt keeps falling (a rise of more than 1 dB ends it: a peak on the skirt) and is above
+   the detection level. That skirt follow is limited to 1/10 of the sweep per side; the line
+   "Carrier excluded -a .. +b" gives the actual boundaries, yellow with "(skirt limit hit)" when
+   the limit was reached.
+3. **Peaks.** The 6 strongest peaks outside that zone: a peak rises 5 dB above the last minimum
+   and falls 5 dB again (upstream's default peak margin) and is at least 6 dB above the noise
+   floor. Shown strongest first with frequency (100 Hz), signed offset and dBc. Fewer than 6:
+   "No additional peaks detected." That is not a statement that everything else is below some
+   level.
+4. **Limits of the span.** Near 1 MHz or the top of the frequency range the sweep is cut; the
+   footer then shows the actual range in yellow, "(cut)".
+
+Limits:
+- The analyzer's own phase noise and spurs are in the measurement and cannot be told apart from
+  the transmitter's; spur removal stays at upstream's default.
+- Unmodulated carrier: modulation sidebands show up as peaks.
+- At 20 MHz the 100 kHz RBW raises the noise floor about 20 dB over the 2 MHz span.
+- No regulatory pass/fail.
+- The peak detector (`tk_peaks()` in toolkit.c) takes a range, a skipped zone and a minimum level,
+  so Signal Hunt can reuse it.
+
 ## RF Calculator
 
 A mathematical utility for power, voltage and attenuator arithmetic at 50 ohm. It reads and
@@ -319,6 +379,23 @@ callback or a sweep and needs no locking. The results page is shown while its si
 closed `toolkit_process()` requests a full redraw so the spectrum comes back. While the page is
 shown `draw_all()` returns early and leaves `REDRAW_AREA` set; `toolkit_process()` takes that as
 "redraw the page" (a keypad or message box was closed) and clears it.
+
+## Resources (0.5.0, against 0.4.0)
+
+Clean equivalent build (`make TOOLKIT_COMMIT=0000000`).
+
+| | 0.4.0 | 0.5.0 | Change |
+|---|---|---|---|
+| Firmware (`flash0`) | 224,224 B | 227,032 B | +2,808 B (18.3 KB still free) |
+| `.text` (code) | 168,052 B | 170,348 B | +2,296 B |
+| `.rodata` (menus, text) | 48,492 B | 48,940 B | +448 B |
+| `.data` (RAM, initialized) | 3,792 B | 3,856 B | +64 B: Spectral Purity state (`sp`) |
+| Free RAM (ChibiOS heap) | 4,904 B | 4,840 B | -64 B |
+| Compiler warnings | 8 | 8 | 0 |
+
+Stack: deepest path `Thread1` (48) -> `toolkit_process` (184, the purity analysis and drawing
+inlined) -> `hc_draw_levels` (104) -> `plot_printf` (24) -> `chvprintf` (120), about 480 B of
+1,224 B.
 
 ## Resources (0.4.0 with RF Calculator)
 

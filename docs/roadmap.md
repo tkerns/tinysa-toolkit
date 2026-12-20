@@ -24,11 +24,11 @@ Status levels, each one includes the ones before it:
 | Repeater tools | | Planned | |
 | RF power with external attenuation | | Planned | |
 | Attenuator profiles | | Planned | named EXT GAIN values; persistent settings format to be discussed first |
-| Spectral purity / spurious emissions | | Planned | |
+| Spectral Purity (close-in, 200 kHz / 2 MHz / 20 MHz) | 0.5.0 | Implemented | 6 strongest peaks in dBc with offsets, carrier lock, bounded skirt exclusion; to bench-test: a known sideband or spur (IFR 1600 modulation off, a second generator), carrier off and back, a second signal near the carrier does not take over, clamped range near 1 MHz, the three spans, HOLD/RUN, EXT GAIN |
 | FM deviation | | Planned | upstream MEASURE > FM |
 | CTCSS frequency and deviation | | Planned | |
 | Receiver sensitivity | | Planned | uses the signal generator |
-| Signal hunt (interference hunting) | | Planned | |
+| Signal hunt (interference hunting) | | Planned | reuse `tk_peaks()` (0.5.0) |
 | Occupied bandwidth | | Planned | upstream MEASURE > OCCUPIED BW |
 | Adjacent channel power | | Planned | upstream MEASURE > CHANNEL POWER |
 | Simplified RF generator | | Planned | |

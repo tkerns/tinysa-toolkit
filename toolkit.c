@@ -228,6 +228,41 @@ static struct {
   hc_harmonic_t h[HC_HARMONICS];          // h[0] is H2
 } hc;
 
+// ---- Spectral Purity ---------------------------------------------------------------------------
+// The second mode of the same page: the carrier with a span of 200 kHz, 2 MHz or 20 MHz around
+// it (one plain sweep, automatic RBW), and the strongest other peaks in that span in dBc. It shares
+// with Harmonic Check the fundamental entry (FUND FREQ, AUTO FIND + USE THIS), the noise floor,
+// the level lines, warnings, HOLD/RUN, EXT GAIN and SPECTRUM.
+//
+// Carrier lock: right after a setup (USE THIS, FUND FREQ, SPAN) the carrier is searched within
+// +/-10 % of the span around the given frequency. Once found it is "acquired": from then on it is
+// only searched within +/-3 points (at least 1 RBW) of where it was in the last valid sweep. A
+// slowly drifting carrier is followed, a jump to a signal further away is not: then the carrier
+// counts as lost and the results are cleared until it is back, or the user sets it up again.
+// Limits: the setup takes the strongest signal within +/-10 % of the span, and a different
+// signal within the +/-3 point window, 20 dB over the floor, is taken as the carrier: the lock
+// follows frequency only.
+#define SP_PEAKS          6               // peaks shown
+#define SP_PROMINENCE     5.0f            // dB a peak must rise and fall, as upstream's default
+                                          // peak margin (setting.noise, MARKER > SEARCH)
+#define SP_EXCL_RBW       5               // carrier zone: at least +/-5 RBW (the filter skirt)
+#define SP_FOLLOW_PART    10              // skirt follow: at most 1/10 of the points per side
+
+static const freq_t sp_half[3] = { 100000U, 1000000U, 10000000U };   // half of the total span
+
+static struct {
+  bool     on;                            // the page is Spectral Purity, not Harmonic Check
+  uint8_t  span;                          // 0 .. 2: 200 kHz, 2 MHz, 20 MHz
+  bool     acquired;                      // the carrier was found since the setup: lock tight
+  bool     clamped;                       // the span was cut at a frequency limit
+  bool     capped;                        // the skirt follow hit its limit on a side
+  uint8_t  n;                             // peaks found in the last valid sweep
+  uint16_t ex_lo, ex_hi;                  // excluded points (carrier and skirts)
+  uint16_t idx[SP_PEAKS];                 // their sweep points, strongest first
+  float    level[SP_PEAKS];               // their levels, dBm at the input
+  freq_t   start, stop;                   // the sweep as set up
+} sp = { .span = 1 };
+
 // ---- Distortion check -----------------------------------------------------------------------
 // A strong input makes harmonics in the analyzer itself. Those depend on the level at its mixer,
 // harmonics of the transmitter do not: with 10 dB more input attenuation an analyzer-made 2nd
@@ -370,6 +405,124 @@ static void hc_defaults(void)
   sweep_mode |= SWEEP_ENABLE;             // a HOLD ends with any new step
 }
 
+// Peak detector, reusable (Signal Hunt): the peaks of measured[TRACE_ACTUAL] between the points
+// from..to, skipping ex_lo..ex_hi, at least min_level high, strongest first, at most max of them.
+// Same rule as upstream's add_to_peak_finding() (sa_core.c): a peak counts once the trace has
+// risen SP_PROMINENCE above the last minimum and fallen SP_PROMINENCE below the peak again. A rise
+// at the end of the range or at the edge of the skipped points is not a peak (it may be a slope).
+static int tk_peaks(int from, int to, int ex_lo, int ex_hi, float min_level, uint16_t *idx, int max)
+{
+  const float *v = measured[TRACE_ACTUAL];
+  int n = 0, pk = 0;
+  bool up = false;
+  float lo = 1e9f;
+  for (int i = from; i <= to; i++) {
+    if (i >= ex_lo && i <= ex_hi) {       // skipped: start over after it
+      up = false;
+      lo = 1e9f;
+      continue;
+    }
+    if (!up) {
+      if (v[i] < lo) lo = v[i];
+      else if (v[i] > lo + SP_PROMINENCE) { up = true; pk = i; }
+    } else if (v[i] > v[pk]) {
+      pk = i;
+    } else if (v[i] < v[pk] - SP_PROMINENCE) {   // fallen again: pk is a peak
+      if (v[pk] >= min_level) {
+        int j = n < max ? n++ : max;      // insert sorted, the weakest drops out when full
+        while (j > 0 && v[idx[j - 1]] < v[pk]) {
+          if (j < max) idx[j] = idx[j - 1];
+          j--;
+        }
+        if (j < max) idx[j] = pk;
+      }
+      up = false;
+      lo = v[i];
+    }
+  }
+  return n;
+}
+
+static void hc_measure(freq_t f0);
+
+// Set up the sweep around f0 (called by hc_measure() after its defaults and range check).
+static void sp_setup(freq_t f0)
+{
+  const freq_t half = sp_half[sp.span];
+  const freq_t start = f0 > HC_MIN_FUND + half ? f0 - half : HC_MIN_FUND;
+  const freq_t stop = f0 + half < maxFreq ? f0 + half : maxFreq;
+  set_sweep_frequency(ST_START, start);
+  set_sweep_frequency(ST_STOP, stop);
+  sp.start = get_sweep_frequency(ST_START);
+  sp.stop = get_sweep_frequency(ST_STOP);
+  sp.clamped = sp.stop - sp.start != 2 * half;
+  set_average(TRACE_ACTUAL, AV_OFF);
+  sp.acquired = false;
+  sp.n = 0;
+  hc.f0 = hc.f_meas = f0;
+  hc.valid = false;
+  hc_set_state(HC_MEASURE);
+}
+
+// After every complete sweep: find the carrier, exclude it and its skirts, then the peaks.
+static void sp_analyze(void)
+{
+  const float *v = measured[TRACE_ACTUAL];
+  const int last = sweep_points - 1;
+  if (hc.sweeps < 255)
+    hc.sweeps++;
+  hc.dirty = true;
+  hc.valid = false;
+  sp.n = 0;
+  if (hc.sweeps < 2)
+    return;                               // the first sweep may have started before the setup
+  const freq_t span = sp.stop - sp.start;
+  const float step = (float)span / last;  // Hz between points
+  int rbw_pts = (int)(actual_rbw_x10 * 100.0f / step + 0.999f);
+  // Where the carrier should be: the measured frequency of the last valid sweep (or the given one)
+  int c = (int)((hc.f_meas - sp.start) * last / span);
+  int tol = sp.acquired ? (rbw_pts > 3 ? rbw_pts : 3) : sweep_points / 10;
+  int ic = c;
+  for (int i = c - tol; i <= c + tol; i++)
+    if (i >= 0 && i <= last && (ic < 0 || ic > last || v[i] > v[ic]))
+      ic = i;
+  if (ic < 0 || ic > last)
+    return;                               // the carrier would be outside the sweep
+  const float floor = hc_floor(0, last);
+  if (v[ic] < floor + HC_FUND_MIN_DB)
+    return;                               // not found: no results (the page says so)
+  markers[0].index = ic;
+  interpolate_maximum(0);                 // upstream's peak interpolation, also for SPECTRUM
+  hc.f_meas = markers[0].frequency;
+  hc.in0 = hc_input_level(v[ic]);
+  hc.valid = sp.acquired = true;
+  // Keep the carrier near the centre: off by more than 1/10 of the span, set the sweep up again
+  // around it (the lock stays: a new setup searches near this carrier only).
+  const freq_t centre = (sp.start + sp.stop) / 2;
+  const freq_t off = hc.f_meas > centre ? hc.f_meas - centre : centre - hc.f_meas;
+  if (!sp.clamped && off * 10 > span) {
+    hc_measure((hc.f_meas + 50) / 100 * 100);
+    sp.acquired = true;
+    return;
+  }
+  // Excluded: the carrier +/-5 RBW, then further out as long as the skirt still falls (a rise of
+  // more than 1 dB ends it: a peak on the skirt) and is above the detection level, at most
+  // 1/10 of the points per side. Where that limit was hit the page says so.
+  const int zone = SP_EXCL_RBW * rbw_pts + 1, cap = sweep_points / SP_FOLLOW_PART;
+  const float detect = floor + HC_DETECT_DB;
+  int lo = ic - zone, hi = ic + zone, k;
+  sp.capped = false;
+  for (k = 0; k < cap && lo > 0 && v[lo - 1] <= v[lo] + 1.0f && v[lo] > detect; k++) lo--;
+  if (k == cap) sp.capped = true;
+  for (k = 0; k < cap && hi < last && v[hi + 1] <= v[hi] + 1.0f && v[hi] > detect; k++) hi++;
+  if (k == cap) sp.capped = true;
+  sp.ex_lo = lo < 0 ? 0 : lo;
+  sp.ex_hi = hi > last ? last : hi;
+  sp.n = tk_peaks(0, last, sp.ex_lo, sp.ex_hi, detect, sp.idx, SP_PEAKS);
+  for (k = 0; k < sp.n; k++)
+    sp.level[k] = hc_input_level(v[sp.idx[k]]);
+}
+
 // AUTO FIND, step 1: a wide sweep; hc_sweep_done() takes its strongest signal.
 static void hc_find(void)
 {
@@ -393,6 +546,10 @@ static void hc_measure(freq_t f0)
                    config.ultra ? "1 MHz .. analyzer max" : "1 .. 800 MHz, more with ULTRA", 3000);
     hc.msg = "Fundamental out of range.";
     hc_set_state(HC_START);
+    return;
+  }
+  if (sp.on) {
+    sp_setup(f0);
     return;
   }
   const freq_t lo_harmonic_from = config.harmonic_start ? config.harmonic_start : ULTRA_MAX_FREQ;
@@ -602,7 +759,10 @@ static void hc_sweep_done(void)
     hc.full = hc.menu_dirty = true;
   }
   // Settings changed elsewhere (a USB command, ...): the results would not mean anything.
-  if (setting.mode != M_LOW || (hc.state == HC_MEASURE && (setting.measurement != M_IMD || !setting.multi_band))) {
+  if (setting.mode != M_LOW || (hc.state == HC_MEASURE && (sp.on
+        ? setting.measurement != M_OFF || setting.multi_band
+          || get_sweep_frequency(ST_START) != sp.start || get_sweep_frequency(ST_STOP) != sp.stop
+        : setting.measurement != M_IMD || !setting.multi_band))) {
     dc_stop(NULL);                        // restores only an attenuation that is still the check's
     dc.phase = DC_OFF;
     hc.msg = "Settings were changed elsewhere.";
@@ -635,7 +795,10 @@ static void hc_sweep_done(void)
     break;
   }
   case HC_MEASURE:
-    hc_analyze();
+    if (sp.on)
+      sp_analyze();
+    else
+      hc_analyze();
     break;
   }
 }
@@ -658,6 +821,9 @@ static void hc_sweep_done(void)
 #define HC_COL_LEVEL  184
 #define HC_BAR_X      296
 #define HC_BAR_W      96
+#define SP_COL_FREQ   30
+#define SP_COL_OFFSET 150
+#define SP_COL_LEVEL  285
 
 static void hc_fill(int y, int h)
 {
@@ -742,9 +908,12 @@ static void hc_draw_levels(float input, bool known)
   uint16_t color = LCD_DARK_GREY;
   const char *w = known ? hc_warning(input, &color) : NULL;
   hc_fill(HC_FOOT_Y + HC_FOOT_H, 2 * HC_FOOT_H);
-  hc_small(8, HC_FOOT_Y + HC_FOOT_H, color, w ? w : "dBc: level relative to the measured fundamental.");
+  hc_small(8, HC_FOOT_Y + HC_FOOT_H, color, w ? w : sp.on
+           ? "dBc: relative to the carrier. No pass/fail."
+           : "dBc: level relative to the measured fundamental.");
   hc_small(8, HC_FOOT_Y + 2 * HC_FOOT_H, w ? color : LCD_DARK_GREY,
            w ? "Software cannot protect the input. Reduce the level."
+             : sp.on ? "Includes the analyzer's own phase noise and spurs."
              : "Other signals add to the total input power.");
 }
 
@@ -837,9 +1006,67 @@ static void dc_draw_footer(void)
   hc_small(8, HC_FOOT_Y + 2 * HC_FOOT_H, LCD_DARK_GREY, "stable: consistent with an input harmonic, not proof.");
 }
 
+static const char * const sp_span_text[3] = { "200 kHz", "2 MHz", "20 MHz" };
+
+// Signed offset from the carrier: kHz with 0.1 kHz below 1 MHz, else MHz with 1 kHz.
+static void sp_format_offset(char *buf, int size, int32_t hz)
+{
+  if (hz > -1000000 && hz < 1000000)
+    plot_printf(buf, size, "%+.1f kHz", hz / 1000.0f);
+  else
+    plot_printf(buf, size, "%+.3f MHz", hz / 1000000.0f);
+}
+
+static void sp_draw_measure(void)
+{
+  char buf[64], o1[16], o2[16];
+  hc_draw_big_freq(hc.valid ? hc.f_meas : hc.f0, hc.valid ? LCD_FG_COLOR : LCD_DARK_GREY);
+  hc_draw_levels(hc.in0, hc.valid);
+  hc_fill(HC_ROW_Y, (SP_PEAKS + 1) * HC_ROW_H);
+  hc_fill(HC_FOOT_Y, HC_FOOT_H);
+  if (sp.clamped) {                       // the actual range, not the chosen span
+    hc_format_freq(o1, sizeof o1, sp.start, "");
+    hc_format_freq(o2, sizeof o2, sp.stop, "");
+    plot_printf(buf, sizeof buf, "RBW %.1f kHz  %s - %s MHz (cut)", actual_rbw_x10 / 10.0f, o1, o2);
+  } else
+    plot_printf(buf, sizeof buf, "RBW %.1f kHz   span %s   sweep %d%s", actual_rbw_x10 / 10.0f,
+                sp_span_text[sp.span], hc.sweeps, hc.sweeps == 255 ? "+" : "");
+  hc_small(8, HC_FOOT_Y, sp.clamped ? LCD_TRACE_1_COLOR : LCD_DARK_GREY, buf);
+  if (!hc.valid) {
+    if (hc.sweeps < 2)
+      hc_text(8, HC_ROW_Y + 3, LCD_FG_COLOR, "Measuring ...");
+    else
+      hc_text(8, HC_ROW_Y + 3, LCD_LOW_BAT_COLOR, "CARRIER NOT FOUND: no results.");
+    return;
+  }
+  for (int k = 0; k < sp.n; k++) {
+    const int y = HC_ROW_Y + k * HC_ROW_H + 3;
+    const freq_t f = getFrequency(sp.idx[k]);
+    plot_printf(buf, sizeof buf, "%d", k + 1);
+    hc_text(8, y, LCD_FG_COLOR, buf);
+    hc_format_freq(buf, sizeof buf, f, "");
+    hc_text(SP_COL_FREQ, y, LCD_FG_COLOR, buf);
+    sp_format_offset(buf, sizeof buf, (int32_t)(f - hc.f_meas));
+    hc_text(SP_COL_OFFSET, y, LCD_FG_COLOR, buf);
+    plot_printf(buf, sizeof buf, "%.1f dBc", sp.level[k] - hc.in0);
+    hc_text(SP_COL_LEVEL, y, LCD_FG_COLOR, buf);
+  }
+  if (sp.n < SP_PEAKS)
+    hc_text(SP_COL_FREQ, HC_ROW_Y + sp.n * HC_ROW_H + 3, LCD_DARK_GREY, "No additional peaks detected.");
+  // What was left out: the actual boundaries of the excluded carrier zone
+  sp_format_offset(o1, sizeof o1, (int32_t)(getFrequency(sp.ex_lo) - hc.f_meas));
+  sp_format_offset(o2, sizeof o2, (int32_t)(getFrequency(sp.ex_hi) - hc.f_meas));
+  plot_printf(buf, sizeof buf, "Carrier excluded %s .. %s%s", o1, o2, sp.capped ? "  (skirt limit hit)" : "");
+  hc_small(8, HC_ROW_Y + SP_PEAKS * HC_ROW_H + 5, sp.capped ? LCD_TRACE_1_COLOR : LCD_DARK_GREY, buf);
+}
+
 static void hc_draw_measure(void)
 {
   char buf[64];
+  if (sp.on) {
+    sp_draw_measure();
+    return;
+  }
   if (dc.phase == DC_DONE) {              // frozen: the distortion check result
     hc_draw_big_freq(hc.f_meas, LCD_FG_COLOR);
     hc_draw_levels(hc.in0, true);
@@ -886,7 +1113,7 @@ static void hc_draw(bool full)
   ili9341_set_background(LCD_BRIGHT_COLOR_BLUE);
   ili9341_fill(0, 0, HC_W, HC_HEADER_H);
   ili9341_set_foreground(LCD_FG_COLOR);
-  ili9341_drawstring_10x14("HARMONIC CHECK", 8, 5);
+  ili9341_drawstring_10x14(sp.on ? "SPECTRAL PURITY" : "HARMONIC CHECK", 8, 5);
   const char *status;
   switch (hc.state) {
   case HC_FIND_WIDE:
@@ -903,7 +1130,12 @@ static void hc_draw(bool full)
   ili9341_drawstring_10x14(status, HC_W - 8 - hc_width(status), 5);
 
   if (hc.state == HC_MEASURE) {
-    if (full) {
+    if (full && sp.on) {
+      hc_small(8, HC_TABLE_Y, LCD_DARK_GREY, "#");
+      hc_small(SP_COL_FREQ, HC_TABLE_Y, LCD_DARK_GREY, "MHz");
+      hc_small(SP_COL_OFFSET, HC_TABLE_Y, LCD_DARK_GREY, "Offset");
+      hc_small(SP_COL_LEVEL, HC_TABLE_Y, LCD_DARK_GREY, "Level (dBc)");
+    } else if (full) {
       hc_small(8, HC_TABLE_Y, LCD_DARK_GREY, "H");
       hc_small(HC_COL_FREQ, HC_TABLE_Y, LCD_DARK_GREY, "Frequency");
       hc_small(HC_COL_LEVEL, HC_TABLE_Y, LCD_DARK_GREY, "Level (dBc)");
@@ -938,7 +1170,8 @@ static void hc_draw(bool full)
     hc_draw_levels(hc.in0, true);
     hc_text(8, HC_TABLE_Y + 10, LCD_FG_COLOR, "Strongest signal found. Is it the");
     hc_text(8, HC_TABLE_Y + 32, LCD_FG_COLOR, "transmitter's fundamental?");
-    hc_text(8, HC_TABLE_Y + 64, LCD_DARK_GREY, "USE THIS: measure its harmonics");
+    hc_text(8, HC_TABLE_Y + 64, LCD_DARK_GREY, sp.on ? "USE THIS: measure around it"
+                                                     : "USE THIS: measure its harmonics");
     hc_text(8, HC_TABLE_Y + 86, LCD_DARK_GREY, "AUTO FIND: search again");
     hc_text(8, HC_TABLE_Y + 108, LCD_DARK_GREY, "FUND FREQ: type the frequency");
     break;
@@ -994,7 +1227,7 @@ static void hc_leave(void)
 static UI_FUNCTION_CALLBACK(menu_toolkit_harm_cb)
 {
   (void)item;
-  (void)data;
+  sp.on = data;                           // 0: Harmonic Check, 1: Spectral Purity (same page)
   hc_defaults();
   set_external_gain(0.0);
   hc.msg = NULL;
@@ -1048,10 +1281,30 @@ static UI_FUNCTION_ADV_CALLBACK(menu_hc_run_acb)
   }
 }
 
+static UI_FUNCTION_ADV_CALLBACK(menu_hc_title_acb)
+{
+  (void)item;
+  (void)data;
+  if (b)
+    plot_printf(b->text, sizeof b->text, sp.on ? "PURITY" : "HARMONICS");
+}
+
+// Fifth button: DIST CHECK on Harmonic Check, SPAN on Spectral Purity.
 static UI_FUNCTION_ADV_CALLBACK(menu_hc_dist_acb)
 {
   (void)item;
   (void)data;
+  if (sp.on) {
+    if (b) {
+      plot_printf(b->text, sizeof b->text, "SPAN\n%s", sp_span_text[sp.span]);
+      return;
+    }
+    sp.span = sp.span < 2 ? sp.span + 1 : 0;
+    if (hc.state == HC_MEASURE)           // set up again around the carrier (a new search)
+      hc_measure(((hc.valid ? hc.f_meas : hc.f0) + 50) / 100 * 100);
+    hc.full = hc.menu_dirty = true;
+    return;
+  }
   if (b) {
     if (hc.state != HC_MEASURE || !hc.valid || dc.phase != DC_OFF)
       b->fg = LCD_DARK_GREY;              // not available now
@@ -1127,7 +1380,7 @@ static UI_FUNCTION_CALLBACK(menu_hc_classic_cb)
 }
 
 static const menuitem_t menu_toolkit_harm[] = {
-  { MT_TITLE,        0, "HARMONICS",        NULL },
+  { MT_TITLE,        0, MT_CUSTOM_LABEL,    menu_hc_title_acb },
   { MT_ADV_CALLBACK, 0, MT_CUSTOM_LABEL,    menu_hc_run_acb },
   { MT_CALLBACK,     0, "FUND\nFREQ",       menu_hc_freq_cb },
   { MT_CALLBACK,     0, "AUTO\nFIND",       menu_hc_find_cb },
@@ -1288,6 +1541,7 @@ static const menuitem_t menu_toolkit[] = {
   { MT_FORM | MT_TITLE,   0, "tinySA Toolkit " TOOLKIT_VERSION, NULL },
   { MT_FORM | MT_SUBMENU, 0, "Band Scan       "S_RARROW, menu_toolkit_bands },
   { MT_FORM | MT_CALLBACK, 0, "Harmonic Check  "S_RARROW, menu_toolkit_harm_cb },
+  { MT_FORM | MT_CALLBACK, 1, "Spectral Purity "S_RARROW, menu_toolkit_harm_cb },
   { MT_FORM | MT_SUBMENU, 0, "RF Calculator   "S_RARROW, menu_toolkit_calc },
   { MT_FORM | MT_CANCEL,  0, S_LARROW" Classic analyzer", NULL },
   { MT_FORM | MT_NONE,    0, NULL, NULL }  // sentinel
