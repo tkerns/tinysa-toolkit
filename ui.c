@@ -742,7 +742,11 @@ show_version(void)
   ili9341_set_background(LCD_BG_COLOR);
 
   ili9341_clear_screen();
+#ifdef TOOLKIT_VERSION
+  uint16_t shift = 0b00001000001; // tinySA Toolkit: one more line before the gap above "Kernel:"
+#else
   uint16_t shift = 0b00000100001;
+#endif
 // Version text for tinySA3
 #ifdef TINYSA3
   ili9341_drawstring_10x14(info_about[i++], x , y);

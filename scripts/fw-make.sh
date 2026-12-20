@@ -52,8 +52,9 @@ export PATH="$TOOLCHAIN/bin:$PATH"
 # --- Check the source tree ---
 [ -f Makefile ] && [ -f ChibiOS/os/rt/rt.mk ] || {
   echo "ERROR: $SRC is not a tinySA checkout with the ChibiOS submodule (git submodule update --init)"; exit 1; }
-VERSION="$(git describe --tags --long --always --dirty)"
-case "$VERSION" in *-dirty) echo "WARNING: uncommitted changes, the version will end in -dirty" ;; esac
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+  echo "WARNING: uncommitted changes, the build will be marked -dirty: do not flash it"
+fi
 
 # The "Build Time" string comes from __DATE__/__TIME__. GCC takes them from
 # SOURCE_DATE_EPOCH (shown in UTC) when it is set, which makes builds reproducible.
@@ -64,7 +65,6 @@ else
 fi
 
 echo "Source:   $SRC"
-echo "Version:  tinySA4_$VERSION"
 echo "Compiler: $GCC_VERSION"
 echo "Make:     $("$MAKE" --version | head -1)"
 [ -n "$BUILD_TIME" ] && echo "Build time string: $BUILD_TIME (SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH)"
@@ -81,6 +81,10 @@ if ! "$MAKE" TARGET=F303 -j"$(nproc)" > "$LOG" 2>&1; then
 fi
 
 # --- Report ---
+# version.txt is written by the Makefile: upstream version, and on our branch also the
+# toolkit version and commit (see docs/versioning.md)
+echo "Version:  $(cat version.txt)"
+echo
 echo "Memory use:"
 grep -E '^ +(flash0|flash7|ram0|ram4):' "$LOG"
 "$TOOLCHAIN/bin/arm-none-eabi-size.exe" -A build/tinySA4.elf |

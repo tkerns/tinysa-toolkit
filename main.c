@@ -119,6 +119,9 @@ const char * const info_about[]={
   "2016-2020 Copyright @edy555",
   "SW licensed under GPL. See: https://github.com/erikkaashoek/tinySA",
   "Version: " VERSION,
+#ifdef TOOLKIT_VERSION
+  "tinySA Toolkit " TOOLKIT_VERSION " (" TOOLKIT_COMMIT ")",
+#endif
   "Build Time: " __DATE__ " - " __TIME__,
   "Kernel: " CH_KERNEL_VERSION,
   "Compiler: " PORT_COMPILER_NAME,

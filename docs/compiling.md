@@ -84,13 +84,11 @@ Build outputs are never committed (upstream's `.gitignore` ignores `build*`).
 
 ### Version string
 
-The Makefile sets `VERSION` to `tinySA4_` + `git describe --tags --long --always --dirty`, e.g.
-`tinySA4_v1.4-354-gd17726a`. Consequences:
-
-- The upstream tags must be present, or the version is just a commit hash.
-- Every commit of ours changes it (`v1.4-355-g<hash>`), so the device shows exactly which commit
-  it runs. Uncommitted changes add `-dirty`: never flash a `-dirty` build.
-- Any tag of ours changes it too. Choosing our tag names is part of milestone 2.
+Upstream's Makefile sets `VERSION` to `tinySA4_` + `git describe --tags --long --always --dirty`
+of HEAD, e.g. `tinySA4_v1.4-354-gd17726a` (the upstream tags must be present). On our branch the
+Makefile describes the upstream base commit instead and adds a separate toolkit version, e.g.
+`tinySA Toolkit 0.1.0 (4d83002)`: see `docs/versioning.md`. Never flash a build whose toolkit
+commit ends in `-dirty`.
 
 ### Build Time string and reproducibility
 

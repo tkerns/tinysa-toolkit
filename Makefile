@@ -72,16 +72,31 @@ endif
 # or     ...
 
 VERSION_FILE = version.txt
-GIT_VERSION = $(strip $(shell git describe --tags --long --always --dirty 2>/dev/null))
+
+# tinySA Toolkit (see docs/versioning.md):
+# GIT_VERSION identifies the upstream firmware we are based on, the last upstream commit merged
+# into HEAD, so VERSION reads exactly as in the official firmware (tinySA-App, the "version"
+# command, the status panel and the SD card update all see the format they expect).
+# Our own version is TOOLKIT_VERSION, with the commit it is built from in TOOLKIT_COMMIT.
+TOOLKIT_VERSION = 0.1.0
+UPSTREAM_REF ?= upstream/main
+UPSTREAM_BASE = $(strip $(shell git merge-base HEAD $(UPSTREAM_REF) 2>/dev/null))
+ifeq ($(UPSTREAM_BASE),)
+  $(error Upstream base not found: add the upstream remote and run "git fetch upstream --tags")
+endif
+GIT_VERSION = $(strip $(shell git describe --tags --long --always --exclude 'toolkit-*' $(UPSTREAM_BASE) 2>/dev/null))
+TOOLKIT_COMMIT = $(strip $(shell git describe --always --abbrev=7 --dirty --exclude '*' 2>/dev/null))
 
 ifeq ($(GIT_VERSION),)
   GIT_VERSION = unknown
 endif
 
+# version.txt changes when any part of the version changes, which makes every object rebuild
+VERSION_STAMP = $(GIT_VERSION) toolkit-$(TOOLKIT_VERSION) $(TOOLKIT_COMMIT)
 FILE_VERSION = $(strip $(shell cat $(VERSION_FILE) 2>/dev/null))
 
-ifneq ($(FILE_VERSION),$(GIT_VERSION))
-  $(shell printf '%s\n' '$(GIT_VERSION)' > $(VERSION_FILE))
+ifneq ($(FILE_VERSION),$(VERSION_STAMP))
+  $(shell printf '%s\n' '$(VERSION_STAMP)' > $(VERSION_FILE))
 endif
 
 ifeq ($(VERSION),)
@@ -283,6 +298,8 @@ CPPWARN = -Wall -Wextra -Wundef
 # List all user C define here, like -D_DEBUG=1
 ifeq ($(TARGET),F303)
  UDEFS = -DARM_MATH_CM4 -DVERSION=\"$(VERSION)\" -DTINYSA_F303 -D__FPU_USED -DST7796S -DTINYSA4
+# tinySA Toolkit version, shown on the CONFIG > VERSION screen and by the "info" command
+UDEFS+= -DTOOLKIT_VERSION=\"$(TOOLKIT_VERSION)\" -DTOOLKIT_COMMIT=\"$(TOOLKIT_COMMIT)\"
 #Enable if install external 32.768kHz clock quartz on PC14 and PC15 pins on STM32 CPU
 UDEFS+= -DVNA_USE_LSE
 # Use R as usb pullup

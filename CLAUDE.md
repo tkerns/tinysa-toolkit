@@ -7,9 +7,9 @@ original spectrum analyzer functionality accessible.
 
 ## Status
 
-- Milestone 1 (current): reproducible build of the unmodified official firmware.
-- Milestone 2 (next): a minimal cosmetic change (custom version identification) to prove we can
-  safely build, flash and test our own firmware.
+- Milestone 1 (done 2026-12-14): reproducible build of the unmodified official firmware.
+- Milestone 2 (current): custom version identification, toolkit 0.1.0 (`docs/versioning.md`),
+  to prove we can safely build, flash and test our own firmware. Tom flashes and tests it.
 - Feature work (later, each evaluated for feasibility first): repeater testing, harmonics,
   spectral purity / spurious emissions, FM deviation, CTCSS frequency and deviation, RF power
   with external attenuation, interference hunting, occupied bandwidth, adjacent channel power,
@@ -100,9 +100,15 @@ a `.bin`/`.hex` byte-identical to the official `tinySA4_v1.4-354-gd17726a` relea
 - Thread stacks: sweep/UI 1,224 B, shell 450 B, USB MSC 384 B. Tom can check stack headroom on
   the device with the console command `threads`.
 - 8 compiler warnings, all in upstream/ChibiOS code. Our own code must add none.
+- Toolkit 0.1.0 adds 48 B of flash (version text), no RAM.
 Report the flash/RAM/stack delta of every change against this baseline.
 
 ## Upstream code facts worth knowing
+
+- Versions: `VERSION` must keep the official format `tinySA4_vA.B-N-gHASH` (status panel,
+  `version` command, tinySA-App, SD update header depend on it). It names the upstream base
+  (merge-base with `upstream/main`); our identity is `TOOLKIT_VERSION`/`TOOLKIT_COMMIT` in the
+  Makefile, shown by `info` and the VERSION screen. Details: `docs/versioning.md`.
 
 - `main.c` `info_about[]` (CONFIG > VERSION screen and `info` command) contains the copyright
   and GPL notices: keep them. Its "Build Time" line is the only build-to-build difference.
