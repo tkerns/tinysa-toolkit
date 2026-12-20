@@ -24,11 +24,12 @@ Status levels, each one includes the ones before it:
 | Repeater tools | | Planned | |
 | RF power with external attenuation | | Planned | |
 | Attenuator Profiles (8 named losses, picked with EXT GAIN) | 0.5.0 | Bench-tested | saving, persistence across a power cycle, selection, and clearing of the name on a manual EXT GAIN passed. Next milestone: profiles survive a firmware update. Not tested: `clearconfig` (it would erase the calibration). Deferred: power rating and warnings, SD import/export |
-| Spectral Purity (close-in, 200 kHz / 2 MHz / 20 MHz) | 0.5.0 | Bench-tested | all three spans, carrier loss detected and recovered. IFR 1600 146.520 MHz -30 dBm: carrier -30.3 dBm; recurring peaks at -314.0 and -376.4 kHz, other peaks changed frequency between sweeps. Open: a known spur or sideband level against a reference, a second signal next to the carrier, clamped range. Improvement: peak persistence (shared with Signal Hunt) |
+| Spectral Purity (close-in, 200 kHz / 2 MHz / 20 MHz) | 0.5.0 | Bench-tested | all three spans, carrier loss detected and recovered. IFR 1600 146.520 MHz -30 dBm: carrier -30.3 dBm; recurring peaks at -314.0 and -376.4 kHz, other peaks changed frequency between sweeps. Open: a known spur or sideband level against a reference, a second signal next to the carrier, clamped range. Peak persistence ("Seen n/5", recurring white, unconfirmed grey) added in 0.6.0, to bench-test |
 | FM deviation | | Planned | upstream MEASURE > FM |
 | CTCSS frequency and deviation | | Planned | |
 | Receiver sensitivity | | Planned | uses the signal generator |
-| Signal hunt (interference hunting) | | Planned | reuse `tk_peaks()` (0.5.0); add peak persistence (count how often a peak recurs at the same frequency), also for Spectral Purity |
+| Signal Hunt NARROW (one signal: big level, bar, peak hold, from peak, tone, optional zero span) | 0.6.0 | Implemented | to bench-test: IFR 1600 carrier stepped in level (reading and from-peak follow the steps), carrier switched off (NOT DETECTED, no tone), slow frequency drift tracked, peak reset when EXT GAIN / attenuation changes, zero span, update rate of the 200 kHz / 101 point sweep vs zero span, tone pitch and silence on HOLD, audio back to normal after leaving. Deferred: LISTEN, trend graph |
+| Signal Hunt BROAD (median noise density in dBm/Hz over a band or custom range, recurring peaks) | 0.6.0 | Implemented | to bench-test: terminated input (reading near the analyzer's own floor), a known noise source or the IFR 1600 noise if available, a band with stations, custom range entry and cancel, BAND menus return to the hunt page. An estimate, not total noise power |
 | Occupied bandwidth | | Planned | upstream MEASURE > OCCUPIED BW |
 | Adjacent channel power | | Planned | upstream MEASURE > CHANNEL POWER |
 | Simplified RF generator | | Planned | |

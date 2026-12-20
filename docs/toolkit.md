@@ -11,15 +11,16 @@ Classic main menu (level 0)          MODE screen
   ... MODE, TOOLKIT  ───────┐          ... Calibration Output, tinySA Toolkit ──┐
                             v                                                   v
                  Toolkit home (level 1, full screen)
-                   tinySA Toolkit 0.5.0
+                   tinySA Toolkit 0.6.0
                    Band Scan  >
                    Harmonic Check  >             -> Harmonic Check (below)
                    Spectral Purity >             -> Spectral Purity (below)
                    RF Calculator   >             -> RF Calculator (below)
                    Attenuator Profiles >         -> Attenuator Profiles (below)
+                   Signal Hunt     >             -> Signal Hunt (below)
                    < Classic analyzer            -> classic main menu
                             |
-                 Band Scan (receive only)
+                 BANDS (receive only; also BAND in Signal Hunt BROAD)
                    HF bands  >   ->  HF bands: All HF, 160m .. 30m, 20m - 10m >
                    6m, 2m, 1.25m, 70cm, 23cm
                    Marine, WX, GMRS, Air  >
@@ -270,9 +271,9 @@ SPECTRAL PURITY                     RUN | PURITY   |
 146.5200 MHz             (large)        | HOLD     |
 Fundamental at input: -30.3 dBm         | FUND FREQ|
 EXT GAIN 0 dB: no attenuator correction | AUTO FIND|
-#  MHz        Offset      Level (dBc)   | SPAN 2MHz|
-1  146.5450   +25.0 kHz   -58.2 dBc     | EXT GAIN |
-2  146.4950   -25.0 kHz   -59.0 dBc     | SPECTRUM |
+#  MHz        Offset      dBc    Seen   | SPAN 2MHz|
+1  146.5450   +25.0 kHz   -58.2  5/5    | EXT GAIN |
+2  146.4950   -25.0 kHz   -59.0  2/5    | SPECTRUM |
 3  No additional peaks detected.        | TOOLKIT  |
 Carrier excluded -35.6 kHz .. +35.6 kHz | CLASSIC  |
 RBW 10.0 kHz   span 2 MHz   sweep 12
@@ -304,6 +305,11 @@ Measurement, every sweep (one plain sweep of 450 points, automatic RBW: about 1 
    floor. Shown strongest first with frequency (100 Hz), signed offset and dBc. Fewer than 6:
    "No additional peaks detected." That is not a statement that everything else is below some
    level.
+   **Seen** (since 0.6.0, peak persistence): in how many of the last 5 valid sweeps a peak was
+   found within 2 sweep points of the same frequency. Seen in 3 or more: *recurring*, white.
+   Fewer: *unconfirmed*, grey but still listed (an intermittent signal, or noise that just
+   crossed the detection level). The count starts again with every setup (USE THIS, FUND FREQ,
+   SPAN, re-centring); sweeps without a carrier are not counted.
 4. **Limits of the span.** Near 1 MHz or the top of the frequency range the sweep is cut; the
    footer then shows the actual range in yellow, "(cut)".
 
@@ -313,8 +319,73 @@ Limits:
 - Unmodulated carrier: modulation sidebands show up as peaks.
 - At 20 MHz the 100 kHz RBW raises the noise floor about 20 dB over the 2 MHz span.
 - No regulatory pass/fail.
-- The peak detector (`tk_peaks()` in toolkit.c) takes a range, a skipped zone and a minimum level,
-  so Signal Hunt can reuse it.
+- The peak detector (`tk_peaks()`), the carrier lock (`tk_track()`) and peak persistence
+  (`pp_*()`) in toolkit.c are shared with Signal Hunt.
+
+## Signal Hunt
+
+Finding a signal (a transmitter, an interfering carrier) or a noise source (power line,
+switching supply) by its level: big digits, a strength bar, peak hold and the difference from
+the peak, which is the number to watch while turning a directional antenna or walking around.
+A third mode of the Harmonic Check page: same header, EXT GAIN profiles, SPECTRUM, HOLD/RUN,
+warnings; it has its own side menu.
+
+```
+SIGNAL HUNT                         RUN | HUNT     |
+146.5200 MHz   tracking                 | HOLD     |
+-47.3  dBm      (3x size, "at the input")| MODE NARROW / BROAD
+[=============|=====---------------]    | FREQ / BAND
+From peak  -6.1 dB (2x)    Peak -41.2   | AUTO FIND / CUSTOM RANGE
+Floor -112.0 dBm, signal +64.7 dB       | SPAN 200 kHz / ZERO
+At the source: -7.3 dBm  (Bird 40dB -40.0 dB)| RESET PEAK
+RBW 10.0 kHz  span 200 kHz  ATT 0.0 dB  sweep 12 | TONE
+Level: strongest point at the signal, at input.  | EXT GAIN, SPECTRUM,
+Auto attenuation and warnings do not protect it. | TOOLKIT HOME, CLASSIC
+```
+
+**NARROW** (one signal): FREQ (keypad) or AUTO FIND (strongest signal, confirm with USE THIS).
+- A 200 kHz sweep of 101 points around the signal (fewer points than the usual 450: faster
+  updates); automatic RBW, which the footer shows (about 10 kHz).
+- The signal is followed with Spectral Purity's carrier lock (`tk_track()`): +/-10 % of the
+  points after a setup, then +/-3 points (at least 1 RBW) of where it was last seen. More than
+  50 kHz off centre, the sweep is set up again around it.
+- It must be 6 dB above the noise floor (median of the sweep), else "NOT DETECTED" with the
+  floor, and no level, no peak, no tone. The level is its peak point, at the input connector.
+  The same lock limits apply as in Spectral Purity: it follows frequency, not identity.
+- **SPAN ZERO** (optional, for the fastest updates): one frequency, RBW set to 10 kHz (zero span's
+  automatic RBW would be 600 kHz), the strongest of the 101 time samples of a sweep. No tracking
+  and no noise floor reference, so no "not detected": the page says so.
+
+**BROAD** (noise over a range): BAND (the band menus: All HF, 160m .. 10m, VHF/UHF bands,
+services) or CUSTOM RANGE (start, then stop; 1 MHz up to the analyzer maximum).
+- The reading is the median of the sweep points (450, automatic RBW), converted to dBm/Hz as
+  upstream's noise marker does (plot.c): minus 10 log10(RBW in Hz), plus the RBW filter's noise
+  correction. Labelled an **estimate of the median noise spectral density, not total noise power**.
+- Stations on less than half of the points do not move the median; a busy band does (pick a
+  quiet part of it, or a custom range). The analyzer's own noise floor is the lower limit of what
+  can be read; more attenuation raises it.
+- Peaks above the median (6 dB, `tk_peaks()`) are counted with peak persistence: the strongest
+  recurring one (seen in 3 of the last 5 sweeps) is shown with its frequency and level, and
+  "recurring/all peaks" of the sweep; unconfirmed ones are counted, not hidden.
+
+**Peak hold and "from peak".** RESET PEAK clears it. It is also reset, with "Peak reset: ...
+changed." in the footer, when the range (a new setup, re-centring), the RBW, EXT GAIN or the
+attenuation (LNA included) changes: readings taken with different settings are not compared.
+Near a strong transmitter auto attenuation can step and reset the peak; a fixed attenuation
+(classic LEVEL menu) avoids that.
+
+**Bar**: -120 to -20 dBm (NARROW), -170 to -70 dBm/Hz (BROAD), the peak as a yellow mark.
+
+**TONE** (audio output): 300 Hz at the left end of the bar, 90 Hz higher per 13 pixels (about
+3.4 dB), up to 2910 Hz; silent without a valid reading and on HOLD; it keeps sounding while the
+spectrum is shown. It uses upstream's PWM beep output (`pwm_start()`): a hook in `sweep()`
+(sa_core.c) keeps the audio in PWM mode while the tone is on, instead of switching it back to the
+DAC every sweep; leaving the page or TONE off gives the audio back. LISTEN is not integrated.
+
+**Warnings**: from the strongest point of the sweep at the input (not only the hunted signal),
+the same limits as Harmonic Check. Auto attenuation and the warnings do not protect the input.
+
+Not included (flash): the trend graph.
 
 ## RF Calculator
 
@@ -425,6 +496,17 @@ callback or a sweep and needs no locking. The results page is shown while its si
 closed `toolkit_process()` requests a full redraw so the spectrum comes back. While the page is
 shown `draw_all()` returns early and leaves `REDRAW_AREA` set; `toolkit_process()` takes that as
 "redraw the page" (a keypad or message box was closed) and clears it.
+
+## Resources (0.6.0, against 0.5.0)
+
+Signal Hunt with peak persistence (also in Spectral Purity): flash +5,096 B (233,920 B in all,
+11.6 KB still free), above the 3.5-4 KB target: the trend graph was left out, texts were
+shortened, Spectral Purity and Signal Hunt share the carrier lock and the out-of-range message.
+Measured parts: zero span 144 B, BROAD persistence about 120 B; the rest is the NARROW/BROAD
+measurement, the page and the side menu. RAM: .data +80 B, .bss +80 B (heap 4,536 B).
+Stack: deepest path about 500 B of the sweep thread's 1,224 B (Thread1 48 + toolkit_process 200
++ hc_draw_row 104 + plot_printf 24 + chvprintf 120). Upstream: one hook in sa_core.c `sweep()`
+(audio mode), inside `#ifdef TOOLKIT_VERSION`. No new warnings.
 
 ## Resources (0.5.0 with Attenuator Profiles)
 

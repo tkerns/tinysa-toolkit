@@ -85,6 +85,9 @@ static void toolkit_goto(int level, const menuitem_t *menu)
 }
 
 static const menuitem_t menu_toolkit_scan[];
+static const menuitem_t menu_toolkit_hunt[];
+static const menuitem_t menu_toolkit_bands[];
+static bool sh_pick_band(int band);
 
 // Configure the spectrum analyzer for a band and show the sweep.
 static void toolkit_band_scan(int band_index)
@@ -148,7 +151,8 @@ static UI_FUNCTION_ADV_CALLBACK(menu_toolkit_band_acb)
     plot_printf(b->text, sizeof b->text, "%-8s %s", band->name, band->range);
     return;
   }
-  toolkit_band_scan(data);
+  if (!sh_pick_band(data))              // Signal Hunt BROAD picks its range here
+    toolkit_band_scan(data);
 }
 
 static UI_FUNCTION_ADV_CALLBACK(menu_toolkit_scan_title_acb)
@@ -262,6 +266,110 @@ static struct {
   float    level[SP_PEAKS];               // their levels, dBm at the input
   freq_t   start, stop;                   // the sweep as set up
 } sp = { .span = 1 };
+
+// ---- Peak persistence (Spectral Purity, Signal Hunt) -------------------------------------------
+// How often each detected peak came back in the last 5 valid sweeps: seen in at least 3 of them,
+// within 2 sweep points of where it was last seen, it counts as recurring. Peaks seen less often
+// are not hidden: they are shown as unconfirmed (an intermittent signal, or noise that just
+// crossed the detection level). Up to PP_MAX different peaks are followed; reset by every setup.
+#define PP_MAX        8
+#define PP_SWEEPS     5
+#define PP_RECUR      3
+
+static struct {
+  freq_t  f[PP_MAX];                      // where the peak was last seen
+  uint8_t seen[PP_MAX];                   // bit 0: the last sweep .. bit 4: five sweeps ago; 0: free
+} pp;
+
+static void pp_reset(void)
+{
+  memset(&pp, 0, sizeof pp);
+}
+
+static freq_t pp_tol(void)                // 2 sweep points, in Hz
+{
+  return 2 * get_sweep_frequency(ST_SPAN) / (sweep_points - 1);
+}
+
+static int pp_find(freq_t f, freq_t tol)
+{
+  for (int k = 0; k < PP_MAX; k++)
+    if (pp.seen[k] && (f > pp.f[k] ? f - pp.f[k] : pp.f[k] - f) <= tol)
+      return k;
+  return -1;
+}
+
+// After a valid sweep: age every entry by one sweep, then mark the peaks found (new ones take a
+// free entry; with none free a new peak is not followed).
+static void pp_update(const uint16_t *idx, int n)
+{
+  const freq_t tol = pp_tol();
+  for (int k = 0; k < PP_MAX; k++)
+    pp.seen[k] = (pp.seen[k] << 1) & ((1 << PP_SWEEPS) - 1);
+  for (int j = 0; j < n; j++) {
+    const freq_t f = getFrequency(idx[j]);
+    int k = pp_find(f, tol);
+    if (k < 0)
+      for (k = PP_MAX - 1; k >= 0 && pp.seen[k]; k--) ;
+    if (k >= 0) {
+      pp.seen[k] |= 1;
+      pp.f[k] = f;
+    }
+  }
+}
+
+static int pp_count(uint16_t i)           // in how many of the last 5 sweeps the peak at point i was seen
+{
+  const int k = pp_find(getFrequency(i), pp_tol());
+  int c = 0;
+  for (unsigned s = k < 0 ? 0 : pp.seen[k]; s; s >>= 1)
+    c += s & 1;
+  return c;
+}
+
+// ---- Signal Hunt -------------------------------------------------------------------------------
+// The third mode of the same page: a big, fast level reading for finding a signal or a noise source.
+//  NARROW: one signal. A 200 kHz sweep of 101 points around it (auto RBW, about 10 kHz), the
+//          signal tracked with Spectral Purity's lock (+/-10 % of the points after a setup, then
+//          +/-3 points or 1 RBW); the level is its peak, at the input. Optional zero span: one
+//          frequency, 10 kHz RBW, the strongest of the time samples; fastest, no tracking and
+//          no noise floor reference.
+//  BROAD:  noise over a band or a custom range: the median of the sweep (stations on less than
+//          half of the points do not move it), as a density in dBm/Hz with upstream's noise
+//          marker correction (plot.c). An estimate of the noise density, not total noise power.
+// Peak hold and "from peak" compare readings: they are reset when the range, the RBW, EXT GAIN
+// or the attenuation (LNA included) changes, because the readings would no longer compare.
+#define SH_SPAN       200000U             // Hz, NARROW: the span around the signal
+#define SH_POINTS     101                 // NARROW: fewer points than 450, faster updates
+#define SH_ZERO_RBW   100                 // x10 kHz: 10 kHz RBW in zero span (auto would be 600)
+#define SH_BAR_DB     100.0f              // the bar spans 100 dB: -120 .. -20 dBm, -170 .. -70 dBm/Hz
+#define SH_BAR_W      384                 // pixels
+
+static struct {
+  bool     on;                            // the page is Signal Hunt
+  bool     broad;                         // BROAD instead of NARROW
+  bool     zero;                          // NARROW in zero span
+  bool     acquired;                      // NARROW: the signal was found since the setup
+  bool     peak_ok;                       // a peak is held
+  bool     snap;                          // the settings for the peak comparison are taken
+  bool     lna;                           // those settings: LNA,
+  uint8_t  att_x2;                        // attenuation,
+  uint16_t rbw_x10;                       // RBW,
+  float    gain;                          // EXT GAIN
+  const char *note;                       // what changed when the peak was reset
+  const char *name;                       // BROAD: the band name, or "Custom"
+  freq_t   bstart, bstop;                 // BROAD: the range
+  freq_t   start, stop;                   // the sweep as set up
+  float    level;                         // NARROW: dBm, BROAD: dBm/Hz, at the input
+  float    peak;                          // highest level since the reset
+  float    floor;                         // NARROW: noise floor, dBm at the input
+  float    max;                           // strongest point of the sweep, dBm at the input
+  uint8_t  n, recur;                      // BROAD: peaks found, of them recurring
+  uint16_t best;                          // BROAD: the strongest recurring peak (sweep point)
+} sh = { .name = "All HF", .bstart = 1800000U, .bstop = 30000000U };
+
+bool toolkit_tone;                        // Signal Hunt tone on; read by sweep() (sa_core.c)
+static uint16_t sh_pitch;                 // Hz of the tone sounding, 0: silent
 
 // ---- Attenuator profiles: storage --------------------------------------------------------------
 // Eight named attenuators (name and loss), kept in the last 2 KB flash page, 0x0803F800. Upstream
@@ -440,7 +548,8 @@ static const menuitem_t menu_tkp_pick[];
 // Harmonic Check side menu is open; with the menu closed the normal spectrum shows.
 static bool toolkit_full_screen(void)
 {
-  return hc.state != HC_OFF && ui_mode == UI_MENU && menu_stack[menu_current_level] == menu_toolkit_harm;
+  return hc.state != HC_OFF && ui_mode == UI_MENU
+      && menu_stack[menu_current_level] == (sh.on ? menu_toolkit_hunt : menu_toolkit_harm);
 }
 
 static void hc_set_state(uint8_t state)
@@ -540,6 +649,32 @@ static int tk_peaks(int from, int to, int ex_lo, int ex_hi, float min_level, uin
 
 static void hc_measure(freq_t f0);
 
+// Carrier lock (Spectral Purity, Signal Hunt NARROW): the strongest point near the last measured
+// frequency hc.f_meas, within +/-10 % of the points until acquired, then +/-3 points (at least
+// 1 RBW). -1: that frequency is outside the sweep.
+static int tk_track(freq_t start, freq_t stop, bool acquired)
+{
+  const float *v = measured[TRACE_ACTUAL];
+  const int last = sweep_points - 1;
+  const freq_t span = stop - start;
+  const int rbw_pts = (int)(actual_rbw_x10 * 100.0f * last / span + 0.999f);
+  const int c = (int)((hc.f_meas - start) * last / span);
+  const int tol = acquired ? (rbw_pts > 3 ? rbw_pts : 3) : sweep_points / 10;
+  int ic = c;
+  for (int i = c - tol; i <= c + tol; i++)
+    if (i >= 0 && i <= last && (ic < 0 || ic > last || v[i] > v[ic]))
+      ic = i;
+  return ic < 0 || ic > last ? -1 : ic;
+}
+
+static void hc_out_of_range(void)
+{
+  drawMessageBox("Frequency out of range",
+                 config.ultra ? "1 MHz .. analyzer max" : "1 .. 800 MHz, more with ULTRA", 3000);
+  hc.msg = "Frequency out of range.";
+  hc_set_state(HC_START);
+}
+
 // Set up the sweep around f0 (called by hc_measure() after its defaults and range check).
 static void sp_setup(freq_t f0)
 {
@@ -554,6 +689,7 @@ static void sp_setup(freq_t f0)
   set_average(TRACE_ACTUAL, AV_OFF);
   sp.acquired = false;
   sp.n = 0;
+  pp_reset();
   hc.f0 = hc.f_meas = f0;
   hc.valid = false;
   hc_set_state(HC_MEASURE);
@@ -575,13 +711,8 @@ static void sp_analyze(void)
   const float step = (float)span / last;  // Hz between points
   int rbw_pts = (int)(actual_rbw_x10 * 100.0f / step + 0.999f);
   // Where the carrier should be: the measured frequency of the last valid sweep (or the given one)
-  int c = (int)((hc.f_meas - sp.start) * last / span);
-  int tol = sp.acquired ? (rbw_pts > 3 ? rbw_pts : 3) : sweep_points / 10;
-  int ic = c;
-  for (int i = c - tol; i <= c + tol; i++)
-    if (i >= 0 && i <= last && (ic < 0 || ic > last || v[i] > v[ic]))
-      ic = i;
-  if (ic < 0 || ic > last)
+  const int ic = tk_track(sp.start, sp.stop, sp.acquired);
+  if (ic < 0)
     return;                               // the carrier would be outside the sweep
   const float floor = hc_floor(0, last);
   if (v[ic] < floor + HC_FUND_MIN_DB)
@@ -616,6 +747,171 @@ static void sp_analyze(void)
   sp.n = tk_peaks(0, last, sp.ex_lo, sp.ex_hi, detect, sp.idx, SP_PEAKS);
   for (k = 0; k < sp.n; k++)
     sp.level[k] = hc_input_level(v[sp.idx[k]]);
+  pp_update(sp.idx, sp.n);
+}
+
+// Signal Hunt: common end of every setup.
+static void sh_start(void)
+{
+  set_average(TRACE_ACTUAL, AV_OFF);
+  sh.start = get_sweep_frequency(ST_START);
+  sh.stop = get_sweep_frequency(ST_STOP);
+  sh.peak_ok = sh.snap = false;
+  sh.note = NULL;
+  pp_reset();
+  hc.valid = false;
+  hc_set_state(HC_MEASURE);
+}
+
+// NARROW around f (called by hc_measure() after its defaults and range check).
+static void sh_narrow(freq_t f)
+{
+  if (sh.zero) {
+    set_sweep_frequency(ST_CENTER, f);
+    set_sweep_frequency(ST_SPAN, 0);
+    set_RBW(SH_ZERO_RBW);
+  } else {
+    set_sweep_frequency(ST_START, f > HC_MIN_FUND + SH_SPAN / 2 ? f - SH_SPAN / 2 : HC_MIN_FUND);
+    set_sweep_frequency(ST_STOP, f + SH_SPAN / 2);
+  }
+  set_sweep_points(SH_POINTS);
+  hc.f0 = hc.f_meas = f;
+  sh.acquired = false;
+  sh_start();
+}
+
+// BROAD over start..stop (a band, or a custom range).
+static void sh_broad(freq_t start, freq_t stop, const char *name)
+{
+  hc_defaults();                          // also updates maxFreq (ULTRA on or off)
+  if (start < HC_MIN_FUND || start >= stop || stop > maxFreq) {
+    hc_out_of_range();
+    return;
+  }
+  set_sweep_frequency(ST_START, start);
+  set_sweep_frequency(ST_STOP, stop);
+  sh.bstart = start;
+  sh.bstop = stop;
+  sh.name = name;
+  sh_start();
+}
+
+static void sh_restart(void)              // after MODE or SPAN: set the mode up again
+{
+  if (sh.broad)
+    sh_broad(sh.bstart, sh.bstop, sh.name);
+  else if (hc.f0 >= HC_MIN_FUND)
+    hc_measure(hc.f0);
+  else {
+    hc_defaults();
+    hc.msg = NULL;
+    hc_set_state(HC_START);
+  }
+}
+
+// After every complete sweep.
+static void sh_analyze(void)
+{
+  const float *v = measured[TRACE_ACTUAL];
+  const int last = sweep_points - 1;
+  if (hc.sweeps < 255)
+    hc.sweeps++;
+  hc.dirty = true;
+  hc.valid = false;
+  if (hc.sweeps < 2)
+    return;                               // the first sweep may have started before the setup
+  // Peak comparisons only hold with the same settings (actual_rbw_x10 is known after a sweep).
+  const char *why = setting.external_gain != sh.gain ? "EXT GAIN"
+                  : actual_rbw_x10 != sh.rbw_x10 ? "RBW"
+                  : setting.attenuate_x2 != sh.att_x2 || setting.extra_lna != sh.lna ? "attenuation" : NULL;
+  if (!sh.snap || why) {
+    if (sh.snap) {
+      sh.peak_ok = false;
+      sh.note = why;
+    }
+    sh.gain = setting.external_gain;
+    sh.rbw_x10 = actual_rbw_x10;
+    sh.att_x2 = setting.attenuate_x2;
+    sh.lna = setting.extra_lna;
+    sh.snap = true;
+  }
+  sh.max = hc_input_level(v[hc_peak_index()]);
+  const float floor = hc_floor(0, last);
+  if (sh.broad) {
+    // dBm in the RBW -> dBm/Hz: as upstream's noise marker (plot.c): - 10 log10(RBW in Hz)
+    // + the filter's noise correction. logf() * 10/ln(10) = 10 log10().
+    sh.level = hc_input_level(floor) - logf(actual_rbw_x10 * 100.0f) * 4.3429448f
+             + SI4463_noise_correction_x10 / 10.0f;
+    hc.valid = true;
+    uint16_t idx[PP_MAX];
+    sh.n = tk_peaks(0, last, last + 1, last + 1, floor + HC_DETECT_DB, idx, PP_MAX);
+    pp_update(idx, sh.n);
+    sh.recur = 0;
+    for (int k = sh.n - 1; k >= 0; k--)   // strongest first in idx: the last one found is the best
+      if (pp_count(idx[k]) >= PP_RECUR) {
+        sh.recur++;
+        sh.best = idx[k];
+      }
+  } else if (sh.zero) {
+    sh.level = sh.max;                    // the strongest of the time samples
+    hc.valid = true;
+  } else {
+    const int ic = tk_track(sh.start, sh.stop, sh.acquired);   // the lock of Spectral Purity
+    sh.floor = hc_input_level(floor);
+    if (ic < 0 || v[ic] < floor + HC_DETECT_DB)
+      return;                             // not detected: no level (the page says so)
+    markers[0].index = ic;
+    interpolate_maximum(0);               // upstream's peak interpolation, also for SPECTRUM
+    hc.f_meas = markers[0].frequency;
+    hc.f0 = (hc.f_meas + 50) / 100 * 100; // MODE and SPAN set up around it again
+    sh.level = hc_input_level(v[ic]);
+    hc.valid = sh.acquired = true;
+    const freq_t centre = (sh.start + sh.stop) / 2;
+    if ((hc.f_meas > centre ? hc.f_meas - centre : centre - hc.f_meas) * 4 > sh.stop - sh.start) {
+      hc_measure(hc.f0);                  // drifted more than 50 kHz: centre it again
+      sh.acquired = true;
+      sh.note = "range";
+      return;
+    }
+  }
+  if (!sh.peak_ok || sh.level > sh.peak) {
+    sh.peak = sh.level;
+    sh.peak_ok = true;
+  }
+}
+
+static int sh_bar_x(float level)          // pixels from the left end of the bar
+{
+  int x = (int)((level - (sh.broad ? -170.0f : -120.0f)) * (SH_BAR_W / SH_BAR_DB));
+  return x < 0 ? 0 : x > SH_BAR_W ? SH_BAR_W : x;
+}
+
+// The tone follows the bar: 300 Hz at its left end, up in 90 Hz steps (one per 13 pixels, about
+// 3.4 dB) to 2910 Hz; silent without a valid reading or on HOLD. sweep() keeps the audio output
+// in PWM mode while toolkit_tone is set (sa_core.c), and back in its own mode once it is cleared.
+static void sh_tone(void)
+{
+  int f = 0;
+  if (toolkit_tone && sh.on && hc.state == HC_MEASURE && hc.valid && !is_paused())
+    f = 300 + sh_bar_x(sh.level) / 13 * 90;
+  if (f != sh_pitch) {
+    if (f)
+      pwm_start(f);
+    else
+      pwm_stop();
+    sh_pitch = f;
+  }
+}
+
+// BAND in BROAD: the band menus call this; not hunting, they run Band Scan.
+static bool sh_pick_band(int band)
+{
+  if (!sh.on)
+    return false;
+  const toolkit_band_t *b = &toolkit_bands[band];
+  sh_broad(b->start, b->stop, b->name);
+  toolkit_goto(2, menu_toolkit_hunt);
+  return true;
 }
 
 // AUTO FIND, step 1: a wide sweep; hc_sweep_done() takes its strongest signal.
@@ -637,10 +933,11 @@ static void hc_measure(freq_t f0)
 {
   hc_defaults();                          // also updates maxFreq (ULTRA on or off)
   if (f0 < HC_MIN_FUND || f0 + HC_HALF_SPAN > maxFreq) {
-    drawMessageBox("Fundamental out of range",
-                   config.ultra ? "1 MHz .. analyzer max" : "1 .. 800 MHz, more with ULTRA", 3000);
-    hc.msg = "Fundamental out of range.";
-    hc_set_state(HC_START);
+    hc_out_of_range();
+    return;
+  }
+  if (sh.on) {
+    sh_narrow(f0);
     return;
   }
   if (sp.on) {
@@ -854,9 +1151,10 @@ static void hc_sweep_done(void)
     hc.full = hc.menu_dirty = true;
   }
   // Settings changed elsewhere (a USB command, ...): the results would not mean anything.
-  if (setting.mode != M_LOW || (hc.state == HC_MEASURE && (sp.on
+  const freq_t start = sh.on ? sh.start : sp.start, stop = sh.on ? sh.stop : sp.stop;
+  if (setting.mode != M_LOW || (hc.state == HC_MEASURE && (sp.on || sh.on
         ? setting.measurement != M_OFF || setting.multi_band
-          || get_sweep_frequency(ST_START) != sp.start || get_sweep_frequency(ST_STOP) != sp.stop
+          || get_sweep_frequency(ST_START) != start || get_sweep_frequency(ST_STOP) != stop
         : setting.measurement != M_IMD || !setting.multi_band))) {
     dc_stop(NULL);                        // restores only an attenuation that is still the check's
     dc.phase = DC_OFF;
@@ -890,7 +1188,9 @@ static void hc_sweep_done(void)
     break;
   }
   case HC_MEASURE:
-    if (sp.on)
+    if (sh.on)
+      sh_analyze();
+    else if (sp.on)
       sp_analyze();
     else
       hc_analyze();
@@ -919,6 +1219,7 @@ static void hc_sweep_done(void)
 #define SP_COL_FREQ   30
 #define SP_COL_OFFSET 150
 #define SP_COL_LEVEL  285
+#define SP_COL_SEEN   352
 
 static void hc_fill(int y, int h)
 {
@@ -982,6 +1283,124 @@ static const char *hc_warning(float input, uint16_t *color)
   return NULL;
 }
 
+// "At the source: ..." with the attenuator correction, or the note that there is none.
+static void hc_source_text(char *buf, int size, float input, const char *unit)
+{
+  const char *name = tkp_identity();
+  if (setting.external_gain != 0.0f)
+    plot_printf(buf, size, "At the source: %.1f %s  (%s %+.1f dB)",
+                input - setting.external_gain, unit, name ? name : "EXT GAIN", setting.external_gain);
+  else
+    plot_printf(buf, size, "EXT GAIN 0 dB: no attenuator correction");
+}
+
+// Signal Hunt page: what is measured, the level in big digits, the bar with the peak mark, the
+// difference from the peak, then details, the source level, settings and warnings.
+#define SH_INFO_Y     30
+#define SH_BIG_Y      52                  // 3 x 14 = 42 pixels high
+#define SH_BAR_Y      100
+#define SH_BAR_H      20
+#define SH_PEAK_Y     128                 // 2 x 14 = 28 pixels high
+#define SH_LINE_Y     166
+#define SH_SRC_Y      206
+
+static void sh_draw(void)
+{
+  char buf[64], o1[16], o2[16];
+  const bool v = hc.valid, measuring = hc.sweeps < 2;
+  const char *unit = sh.broad ? "dBm/Hz" : "dBm";
+  // Each part is cleared just before it is drawn (one big clear would flicker)
+  hc_fill(SH_INFO_Y, 18);
+  if (sh.broad) {
+    hc_format_freq(o1, sizeof o1, sh.start, "");
+    hc_format_freq(o2, sizeof o2, sh.stop, " MHz");
+    plot_printf(buf, sizeof buf, "%s   %s - %s", sh.name, o1, o2);
+  } else {
+    hc_format_freq(o1, sizeof o1, hc.f_meas, " MHz");
+    plot_printf(buf, sizeof buf, "%s%s", o1, sh.zero ? "   zero span" : v ? "   tracking" : "   searching");
+  }
+  hc_text(8, SH_INFO_Y, LCD_FG_COLOR, buf);
+  // The level, big
+  plot_printf(buf, sizeof buf, v ? "%.1f" : "---", sh.level);
+  hc_fill(SH_BIG_Y, 42);
+  ili9341_set_foreground(v ? LCD_FG_COLOR : LCD_DARK_GREY);
+  ili9341_set_background(LCD_BG_COLOR);
+  int x = ili9341_drawstring_size(buf, 8, SH_BIG_Y, 3, HC_W);
+  hc_text(x + 10, SH_BIG_Y + 26, LCD_FG_COLOR, unit);
+  hc_small(x + 10, SH_BIG_Y + 6, LCD_DARK_GREY, "at the input");
+  // The bar (-120 .. -20 dBm, or -170 .. -70 dBm/Hz) and the peak mark
+  const int w = v ? sh_bar_x(sh.level) : 0;
+  ili9341_set_background(LCD_M_NOISE);
+  ili9341_fill(8, SH_BAR_Y, w, SH_BAR_H);
+  ili9341_set_background(LCD_GRID_COLOR);
+  ili9341_fill(8 + w, SH_BAR_Y, SH_BAR_W - w, SH_BAR_H);
+  if (sh.peak_ok) {
+    int p = sh_bar_x(sh.peak);
+    ili9341_set_background(LCD_TRACE_1_COLOR);
+    ili9341_fill(8 + (p > SH_BAR_W - 3 ? SH_BAR_W - 3 : p), SH_BAR_Y, 3, SH_BAR_H);
+  }
+  // Relative to the peak, big: the number that matters when turning an antenna
+  hc_fill(SH_PEAK_Y, 28);
+  hc_text(8, SH_PEAK_Y + 7, LCD_DARK_GREY, "From peak");
+  plot_printf(buf, sizeof buf, v && sh.peak_ok ? "%+.1f dB" : "--", sh.level - sh.peak);
+  ili9341_set_foreground(LCD_FG_COLOR);
+  ili9341_set_background(LCD_BG_COLOR);
+  ili9341_drawstring_size(buf, 100, SH_PEAK_Y, 2, HC_W);
+  if (sh.peak_ok) {
+    plot_printf(buf, sizeof buf, "Peak %.1f", sh.peak);
+    hc_text(270, SH_PEAK_Y + 7, LCD_FG_COLOR, buf);
+  }
+  // Details
+  uint16_t fg = LCD_FG_COLOR;
+  buf[0] = 0;
+  if (measuring)
+    plot_printf(buf, sizeof buf, "Measuring ...");
+  else if (sh.broad) {
+    // The strongest recurring peak (seen in 3 of the last 5 sweeps); recurring / all peaks found
+    if (sh.recur) {
+      hc_format_freq(o1, sizeof o1, getFrequency(sh.best), "");
+      plot_printf(buf, sizeof buf, "Recurring %s MHz %.0f dBm  (%d/%d peaks)", o1,
+                  hc_input_level(measured[TRACE_ACTUAL][sh.best]), sh.recur, sh.n);
+    } else
+      plot_printf(buf, sizeof buf, "No recurring peak  (0/%d peaks)", sh.n);
+  } else if (sh.zero) {
+    fg = LCD_DARK_GREY;
+    plot_printf(buf, sizeof buf, "Zero span: no noise floor reference");
+  } else if (v)
+    plot_printf(buf, sizeof buf, "Floor %.1f dBm, signal +%.1f dB", sh.floor, sh.level - sh.floor);
+  else {
+    fg = LCD_LOW_BAT_COLOR;
+    plot_printf(buf, sizeof buf, "NOT DETECTED: floor %.1f dBm", sh.floor);
+  }
+  hc_fill(SH_LINE_Y, SH_SRC_Y + 14 - SH_LINE_Y);
+  if (sh.broad)
+    hc_small(8, SH_LINE_Y + 2, fg, buf);  // the longer peak line in the small font
+  else
+    hc_text(8, SH_LINE_Y, fg, buf);
+  if (v)
+    hc_source_text(buf, sizeof buf, sh.level, unit);
+  else
+    plot_printf(buf, sizeof buf, "EXT GAIN %+.1f dB", setting.external_gain);
+  hc_small(8, SH_SRC_Y, LCD_DARK_GREY, buf);
+  // Footer: settings (or why the peak was reset), then warnings or the limits of the reading
+  hc_fill(HC_FOOT_Y, 3 * HC_FOOT_H);
+  if (sh.note)
+    plot_printf(buf, sizeof buf, "Peak reset: %s changed.  RBW %.1f kHz", sh.note, actual_rbw_x10 / 10.0f);
+  else
+    plot_printf(buf, sizeof buf, "RBW %.1f kHz  %sATT %.1f dB  sweep %d%s", actual_rbw_x10 / 10.0f,
+                sh.broad ? "" : sh.zero ? "zero span  " : "span 200 kHz  ", get_attenuation(),
+                hc.sweeps, hc.sweeps == 255 ? "+" : "");
+  hc_small(8, HC_FOOT_Y, sh.note ? LCD_TRACE_1_COLOR : LCD_DARK_GREY, buf);
+  uint16_t color = LCD_DARK_GREY;
+  const char *warn = measuring ? NULL : hc_warning(sh.max, &color);
+  hc_small(8, HC_FOOT_Y + HC_FOOT_H, color, warn ? warn : sh.broad
+           ? "Estimated median noise density, not total power."
+           : "Level: strongest point at the signal, at input.");
+  hc_small(8, HC_FOOT_Y + 2 * HC_FOOT_H, warn ? color : LCD_DARK_GREY, warn
+           ? "Software cannot protect the input. Reduce the level."
+           : "Auto attenuation and warnings do not protect it.");
+}
+
 // The two level lines (fundamental at the input, at the source) and the warning footer lines.
 // "At the input" is the measured fundamental only: other signals add to the total input power.
 static void hc_draw_levels(float input, bool known)
@@ -991,12 +1410,7 @@ static void hc_draw_levels(float input, bool known)
   if (known) {
     plot_printf(buf, sizeof buf, "Fundamental at input: %.1f dBm", input);
     hc_text(8, HC_LINE_A_Y, LCD_FG_COLOR, buf);
-    const char *name = tkp_identity();
-    if (setting.external_gain != 0.0f)
-      plot_printf(buf, sizeof buf, "At the source: %.1f dBm  (%s %+.1f dB)",
-                  input - setting.external_gain, name ? name : "EXT GAIN", setting.external_gain);
-    else
-      plot_printf(buf, sizeof buf, "EXT GAIN 0 dB: no attenuator correction");
+    hc_source_text(buf, sizeof buf, input, "dBm");
   } else {
     plot_printf(buf, sizeof buf, "EXT GAIN %+.1f dB", setting.external_gain);
   }
@@ -1136,16 +1550,20 @@ static void sp_draw_measure(void)
     return;
   }
   for (int k = 0; k < sp.n; k++) {
-    const int y = HC_ROW_Y + k * HC_ROW_H + 3;
+    // Recurring peaks (seen in 3 of the last 5 sweeps) white, unconfirmed ones grey
+    const int y = HC_ROW_Y + k * HC_ROW_H + 3, seen = pp_count(sp.idx[k]);
+    const uint16_t fg = seen >= PP_RECUR ? LCD_FG_COLOR : LCD_DARK_GREY;
     const freq_t f = getFrequency(sp.idx[k]);
     plot_printf(buf, sizeof buf, "%d", k + 1);
-    hc_text(8, y, LCD_FG_COLOR, buf);
+    hc_text(8, y, fg, buf);
     hc_format_freq(buf, sizeof buf, f, "");
-    hc_text(SP_COL_FREQ, y, LCD_FG_COLOR, buf);
+    hc_text(SP_COL_FREQ, y, fg, buf);
     sp_format_offset(buf, sizeof buf, (int32_t)(f - hc.f_meas));
-    hc_text(SP_COL_OFFSET, y, LCD_FG_COLOR, buf);
-    plot_printf(buf, sizeof buf, "%.1f dBc", sp.level[k] - hc.in0);
-    hc_text(SP_COL_LEVEL, y, LCD_FG_COLOR, buf);
+    hc_text(SP_COL_OFFSET, y, fg, buf);
+    plot_printf(buf, sizeof buf, "%.1f", sp.level[k] - hc.in0);   // dBc, as the column header
+    hc_text(SP_COL_LEVEL, y, fg, buf);
+    plot_printf(buf, sizeof buf, "%d/5", seen);
+    hc_small(SP_COL_SEEN, y + 2, fg, buf);
   }
   if (sp.n < SP_PEAKS)
     hc_text(SP_COL_FREQ, HC_ROW_Y + sp.n * HC_ROW_H + 3, LCD_DARK_GREY, "No additional peaks detected.");
@@ -1209,7 +1627,7 @@ static void hc_draw(bool full)
   ili9341_set_background(LCD_BRIGHT_COLOR_BLUE);
   ili9341_fill(0, 0, HC_W, HC_HEADER_H);
   ili9341_set_foreground(LCD_FG_COLOR);
-  ili9341_drawstring_10x14(sp.on ? "SPECTRAL PURITY" : "HARMONIC CHECK", 8, 5);
+  ili9341_drawstring_10x14(sh.on ? "SIGNAL HUNT" : sp.on ? "SPECTRAL PURITY" : "HARMONIC CHECK", 8, 5);
   const char *status;
   switch (hc.state) {
   case HC_FIND_WIDE:
@@ -1219,18 +1637,23 @@ static void hc_draw(bool full)
     status = dc.phase == DC_BASE ? "DIST CHECK 1/2" : dc.phase == DC_TEST ? "DIST CHECK 2/2"
            : dc.phase == DC_DONE ? "CHECK RESULT" : is_paused() ? "HOLD" : "RUN";
     break;
-  default:           status = "SET FUNDAMENTAL"; break;
+  default:           status = sh.on ? "SET UP" : "SET FUNDAMENTAL"; break;
   }
   if (hc.state == HC_MEASURE && (is_paused() || dc.phase != DC_OFF))
     ili9341_set_foreground(LCD_TRACE_1_COLOR);
   ili9341_drawstring_10x14(status, HC_W - 8 - hc_width(status), 5);
 
+  if (hc.state == HC_MEASURE && sh.on) {
+    sh_draw();
+    return;
+  }
   if (hc.state == HC_MEASURE) {
     if (full && sp.on) {
       hc_small(8, HC_TABLE_Y, LCD_DARK_GREY, "#");
       hc_small(SP_COL_FREQ, HC_TABLE_Y, LCD_DARK_GREY, "MHz");
       hc_small(SP_COL_OFFSET, HC_TABLE_Y, LCD_DARK_GREY, "Offset");
-      hc_small(SP_COL_LEVEL, HC_TABLE_Y, LCD_DARK_GREY, "Level (dBc)");
+      hc_small(SP_COL_LEVEL, HC_TABLE_Y, LCD_DARK_GREY, "dBc");
+      hc_small(SP_COL_SEEN, HC_TABLE_Y, LCD_DARK_GREY, "Seen");
     } else if (full) {
       hc_small(8, HC_TABLE_Y, LCD_DARK_GREY, "H");
       hc_small(HC_COL_FREQ, HC_TABLE_Y, LCD_DARK_GREY, "Frequency");
@@ -1245,11 +1668,16 @@ static void hc_draw(bool full)
   case HC_START:
     if (hc.msg)
       hc_text(8, 34, LCD_TRACE_1_COLOR, hc.msg);
-    hc_text(8, 60, LCD_FG_COLOR, "Set the fundamental:");
-    hc_text(8, 82, LCD_FG_COLOR, "FUND FREQ: type it on the keypad");
-    hc_text(8, 104, LCD_FG_COLOR, "AUTO FIND: strongest signal");
-    hc_text(8, 136, LCD_DARK_GREY, "Use an unmodulated carrier.");
-    hc_text(8, 158, LCD_DARK_GREY, "Keep the input below -25 dBm.");
+    if (sh.on) {
+      hc_text(8, 60, LCD_FG_COLOR, sh.broad ? "Set the range: BAND or CUSTOM RANGE" : "Set the signal: FREQ or AUTO FIND");
+      hc_text(8, 82, LCD_DARK_GREY, "MODE: NARROW signal or BROAD noise");
+    } else {
+      hc_text(8, 60, LCD_FG_COLOR, "Set the fundamental:");
+      hc_text(8, 82, LCD_FG_COLOR, "FUND FREQ: type it on the keypad");
+      hc_text(8, 104, LCD_FG_COLOR, "AUTO FIND: strongest signal");
+      hc_text(8, 136, LCD_DARK_GREY, "Use an unmodulated carrier.");
+      hc_text(8, 158, LCD_DARK_GREY, "Keep the input below -25 dBm.");
+    }
     hc_text(8, 180, LCD_DARK_GREY, "40 dB attenuator: EXT GAIN -40 dB");
     hc_draw_levels(0, false);
     break;
@@ -1265,11 +1693,11 @@ static void hc_draw(bool full)
     hc_draw_big_freq(hc.f0, LCD_FG_COLOR);
     hc_draw_levels(hc.in0, true);
     hc_text(8, HC_TABLE_Y + 10, LCD_FG_COLOR, "Strongest signal found. Is it the");
-    hc_text(8, HC_TABLE_Y + 32, LCD_FG_COLOR, "transmitter's fundamental?");
-    hc_text(8, HC_TABLE_Y + 64, LCD_DARK_GREY, sp.on ? "USE THIS: measure around it"
+    hc_text(8, HC_TABLE_Y + 32, LCD_FG_COLOR, sh.on ? "signal to track?" : "transmitter's fundamental?");
+    hc_text(8, HC_TABLE_Y + 64, LCD_DARK_GREY, sh.on ? "USE THIS: track it" : sp.on ? "USE THIS: measure around it"
                                                      : "USE THIS: measure its harmonics");
     hc_text(8, HC_TABLE_Y + 86, LCD_DARK_GREY, "AUTO FIND: search again");
-    hc_text(8, HC_TABLE_Y + 108, LCD_DARK_GREY, "FUND FREQ: type the frequency");
+    hc_text(8, HC_TABLE_Y + 108, LCD_DARK_GREY, sh.on ? "FREQ: type the frequency" : "FUND FREQ: type the frequency");
     break;
   }
 }
@@ -1281,6 +1709,7 @@ void toolkit_process(bool completed)
     return;
   if (completed)
     hc_sweep_done();
+  sh_tone();                              // also while the spectrum is shown
   if (!toolkit_full_screen() || UI_OFF) {
     if (hc.shown)                         // the spectrum takes the screen back: draw it all
       redraw_request |= REDRAW_AREA | REDRAW_FREQUENCY | REDRAW_CAL_STATUS | REDRAW_BATTERY;
@@ -1312,6 +1741,9 @@ void toolkit_process(bool completed)
 
 static void hc_leave(void)
 {
+  toolkit_tone = false;                   // Signal Hunt: tone off, sweep() takes the audio back
+  sh.on = false;
+  sh_tone();
   dc_stop(NULL);
   dc.phase = DC_OFF;
   hc.state = HC_OFF;                      // the analyzer keeps the harmonic sweep, as Band Scan
@@ -1324,6 +1756,7 @@ static UI_FUNCTION_CALLBACK(menu_toolkit_harm_cb)
 {
   (void)item;
   sp.on = data;                           // 0: Harmonic Check, 1: Spectral Purity (same page)
+  sh.on = false;
   hc_defaults();
   set_external_gain(0.0);
   hc.msg = NULL;
@@ -1419,7 +1852,7 @@ static UI_FUNCTION_CALLBACK(menu_hc_freq_cb)
   // value in uistat and applies it as CENTER (undone by hc_measure()); on cancel it leaves
   // uistat.value alone, so a negative marker tells the two apart.
   uistat.value = -1;
-  kp_help_text = "Fundamental, unmodulated";
+  kp_help_text = sh.on ? "Signal frequency" : "Fundamental, unmodulated";
   ui_mode_keypad(KM_CENTER);
   if (uistat.value >= 0)
     hc_measure(uistat.freq_value);
@@ -1484,6 +1917,114 @@ static const menuitem_t menu_toolkit_harm[] = {
   { MT_CALLBACK,     0, "TOOLKIT\nHOME",    menu_hc_home_cb },
   { MT_CALLBACK,     0, "CLASSIC\nMENU",    menu_hc_classic_cb },
   { MT_NONE,         0, NULL, NULL }  // sentinel
+};
+
+// ---- Signal Hunt callbacks -------------------------------------------------------------------
+
+// Home screen row: defaults, EXTERNAL GAIN cleared (as the other pages), NARROW waits for a
+// frequency; BROAD starts on its last range.
+static UI_FUNCTION_CALLBACK(menu_toolkit_hunt_cb)
+{
+  (void)item;
+  (void)data;
+  sh.on = true;
+  sp.on = false;
+  hc_defaults();
+  set_external_gain(0.0);
+  hc.f0 = 0;
+  hc.shown = false;
+  sh_restart();
+  toolkit_goto(2, menu_toolkit_hunt);
+}
+
+enum { SH_B_MODE, SH_B_FREQ, SH_B_FIND, SH_B_SPAN, SH_B_PEAK, SH_B_TONE };
+
+static UI_FUNCTION_ADV_CALLBACK(menu_sh_acb)
+{
+  (void)item;
+  static const char * const label[][2] = {      // [button][NARROW, BROAD] (SPAN: [200 kHz, ZERO])
+    [SH_B_MODE] = { "MODE\nNARROW", "MODE\nBROAD" },
+    [SH_B_FREQ] = { "FREQ", "BAND" },
+    [SH_B_FIND] = { "AUTO\nFIND", "CUSTOM\nRANGE" },
+    [SH_B_SPAN] = { "SPAN\n200 kHz", "SPAN\nZERO" },
+    [SH_B_PEAK] = { "RESET\nPEAK", "RESET\nPEAK" },
+    [SH_B_TONE] = { "TONE", "TONE" },
+  };
+  if (b) {
+    if ((data == SH_B_SPAN && sh.broad) || (data == SH_B_PEAK && !sh.peak_ok))
+      b->fg = LCD_DARK_GREY;              // not available now
+    if (data == SH_B_TONE)
+      b->icon = toolkit_tone ? BUTTON_ICON_CHECK : BUTTON_ICON_NOCHECK;
+    plot_printf(b->text, sizeof b->text, "%s", label[data][data == SH_B_SPAN ? sh.zero : sh.broad]);
+    return;
+  }
+  switch (data) {
+  case SH_B_MODE:
+    sh.broad = !sh.broad;
+    sh_restart();
+    break;
+  case SH_B_FREQ:
+    if (sh.broad) {
+      menu_push_submenu(menu_toolkit_bands);   // a band row calls sh_pick_band()
+      return;
+    }
+    menu_hc_freq_cb(item, data);
+    break;
+  case SH_B_FIND:
+    if (!sh.broad) {
+      hc_find();
+      break;
+    }
+    // CUSTOM RANGE: start, then stop. The keypads apply their value to the sweep at once, so the
+    // range is set up again either way (a cancel leaves the previous range).
+    uistat.value = -1;
+    kp_help_text = "Start frequency";
+    ui_mode_keypad(KM_START);
+    if (uistat.value >= 0) {
+      const freq_t start = uistat.freq_value;
+      uistat.value = -1;
+      kp_help_text = "Stop frequency";
+      ui_mode_keypad(KM_STOP);
+      if (uistat.value >= 0) {
+        sh_broad(start, uistat.freq_value, "Custom");   // kept as the range if it is possible
+        ui_mode_menu();
+        break;
+      }
+    }
+    sh_restart();
+    ui_mode_menu();
+    break;
+  case SH_B_SPAN:
+    if (sh.broad)
+      return;
+    sh.zero = !sh.zero;
+    sh_restart();
+    break;
+  case SH_B_PEAK:
+    sh.peak_ok = false;
+    sh.note = NULL;
+    break;
+  default:
+    toolkit_tone = !toolkit_tone;
+    break;
+  }
+  hc.full = hc.menu_dirty = true;
+}
+
+static const menuitem_t menu_toolkit_hunt[] = {
+  { MT_TITLE,        0,         "HUNT",          NULL },
+  { MT_ADV_CALLBACK, 0,         MT_CUSTOM_LABEL, menu_hc_run_acb },
+  { MT_ADV_CALLBACK, SH_B_MODE, MT_CUSTOM_LABEL, menu_sh_acb },
+  { MT_ADV_CALLBACK, SH_B_FREQ, MT_CUSTOM_LABEL, menu_sh_acb },
+  { MT_ADV_CALLBACK, SH_B_FIND, MT_CUSTOM_LABEL, menu_sh_acb },
+  { MT_ADV_CALLBACK, SH_B_SPAN, MT_CUSTOM_LABEL, menu_sh_acb },
+  { MT_ADV_CALLBACK, SH_B_PEAK, MT_CUSTOM_LABEL, menu_sh_acb },
+  { MT_ADV_CALLBACK, SH_B_TONE, MT_CUSTOM_LABEL, menu_sh_acb },
+  { MT_ADV_CALLBACK, 0,         MT_CUSTOM_LABEL, menu_hc_gain_acb },
+  { MT_CALLBACK,     0,         "SPECTRUM",      menu_hc_spectrum_cb },
+  { MT_CALLBACK,     0,         "TOOLKIT\nHOME", menu_hc_home_cb },
+  { MT_CALLBACK,     0,         "CLASSIC\nMENU", menu_hc_classic_cb },
+  { MT_NONE,         0,         NULL, NULL }  // sentinel
 };
 
 // ==============================================================================================
@@ -1777,7 +2318,7 @@ static const menuitem_t menu_toolkit_services[] = {
 };
 
 static const menuitem_t menu_toolkit_bands[] = {
-  { MT_FORM | MT_TITLE,   0, "BAND SCAN (receive only)", NULL },
+  { MT_FORM | MT_TITLE,   0, "BANDS (receive only)", NULL },
   { MT_FORM | MT_SUBMENU, 0, "HF bands        "S_RARROW, menu_toolkit_hf },
   TOOLKIT_BAND(TB_6M),
   TOOLKIT_BAND(TB_2M),
@@ -1797,6 +2338,7 @@ static const menuitem_t menu_toolkit[] = {
   { MT_FORM | MT_CALLBACK, 1, "Spectral Purity "S_RARROW, menu_toolkit_harm_cb },
   { MT_FORM | MT_SUBMENU, 0, "RF Calculator   "S_RARROW, menu_toolkit_calc },
   { MT_FORM | MT_CALLBACK, 0, "Attenuator Profiles "S_RARROW, menu_tkp_open_cb },
+  { MT_FORM | MT_CALLBACK, 0, "Signal Hunt     "S_RARROW, menu_toolkit_hunt_cb },
   { MT_FORM | MT_CANCEL,  0, S_LARROW" Classic analyzer", NULL },
   { MT_FORM | MT_NONE,    0, NULL, NULL }  // sentinel
 };

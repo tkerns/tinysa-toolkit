@@ -87,6 +87,9 @@ int LO_harmonic;
 bool direct_test;
 int noise_level;
 float log_averaging_correction;
+#ifdef TOOLKIT_VERSION
+extern bool toolkit_tone;                     // toolkit.c (included by ui.c): Signal Hunt tone
+#endif
 //uint32_t old_CFGR; // Not used??
 //uint32_t orig_CFGR; // Not used??
 
@@ -5550,6 +5553,11 @@ static bool sweep(bool break_on_operation)
 #ifdef __EXT_TRIGGER__
   if (setting.trigger == T_EXTERNAL)
     set_audio_mode(A_INPUT);                  // the audio jack is the trigger input: no beep, no listen
+  else
+#endif
+#ifdef TOOLKIT_VERSION
+  if (toolkit_tone)                           // Toolkit Signal Hunt tone (toolkit.c): stays in PWM mode
+    set_audio_mode(A_PWM);
   else
 #endif
   if (setting.trigger_beep) {

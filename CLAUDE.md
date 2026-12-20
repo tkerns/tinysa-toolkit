@@ -19,7 +19,7 @@ original spectrum analyzer functionality accessible.
   toolkit 0.4.0 (tag `toolkit-v0.4.0`), bench tested by Tom against the IFR 1600.
 - Milestone 6 (done 2026-12-20): Spectral Purity and Attenuator Profiles, toolkit 0.5.0 (tag
   `toolkit-v0.5.0`), bench tested by Tom against the IFR 1600.
-- Next: Signal Hunt (investigation).
+- Milestone 7 (current): Signal Hunt with peak persistence, toolkit 0.6.0.
 - Flash goal: at least 5 KB free at project completion.
 - `docs/roadmap.md` is the canonical feature checklist (Planned / Implemented / Bench-tested /
   Validated): update it with every milestone and every test Tom reports.
@@ -122,6 +122,8 @@ a `.bin`/`.hex` byte-identical to the official `tinySA4_v1.4-354-gd17726a` relea
   With RF Calculator: 224,224 B flash (+1,364 B), 21.0 KB free, .data +16 B (heap 4,904 B).
 - Toolkit 0.5.0 (Spectral Purity): 227,032 B flash (+2,808 B), 18.3 KB free, .data +64 B (heap 4,840 B).
   With Attenuator Profiles: 228,824 B flash (+1,792 B), 16.5 KB free, .bss +144 B (heap 4,696 B).
+- Toolkit 0.6.0 (Signal Hunt, peak persistence): 233,920 B flash (+5,096 B), 11.6 KB free, .data +80 B,
+  .bss +80 B (heap 4,536 B).
 Report the flash/RAM/stack delta of every change against this baseline.
 
 ## Upstream code facts worth knowing
@@ -129,6 +131,8 @@ Report the flash/RAM/stack delta of every change against this baseline.
 - Toolkit code lives in `toolkit.c`, `#include`d by `ui.c` (like `vna_browser.c`); hooks in
   upstream files stay minimal and inside `#ifdef TOOLKIT_VERSION`. Full-screen Toolkit pages use
   `isFullScreenMode()` (ui.c) and the `toolkit_process()` call in the sweep loop (main.c).
+  The Signal Hunt tone uses a hook in `sweep()` (sa_core.c): audio stays in PWM mode while
+  `toolkit_tone` is set.
   Text on such pages: the 10x14 font is proportional (7-14 px), check widths against 400 px. New buttons in existing menus
   go LAST: the USB `menu` command addresses buttons by position.
 - `reset_settings()` (LOAD DEFAULTS) does not reset EXTERNAL GAIN; Toolkit code that loads
