@@ -93,9 +93,9 @@ upstream version, so they can never be mistaken for upstream tags).
 
 | | Official | Toolkit 0.1.0 | Change |
 |---|---|---|---|
-| Firmware (`flash0`) | 212,492 B | 212,540 B | +48 B |
+| Firmware (`flash0`) | 212,492 B | 212,532 B | +40 B |
 | `.text` (code) | 160,980 B | 160,980 B | 0 |
-| `.rodata` (constants) | 43,852 B | 43,900 B | +48 B: the new text and one pointer |
+| `.rodata` (constants) | 43,852 B | 43,892 B | +40 B: the new text and one pointer |
 | RAM (`.data`, `.bss`, stacks) | | | 0 |
 | Compiler warnings | 8 | 8 | 0 |
 

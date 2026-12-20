@@ -8,8 +8,10 @@ original spectrum analyzer functionality accessible.
 ## Status
 
 - Milestone 1 (done 2026-12-14): reproducible build of the unmodified official firmware.
-- Milestone 2 (current): custom version identification, toolkit 0.1.0 (`docs/versioning.md`),
-  to prove we can safely build, flash and test our own firmware. Tom flashes and tests it.
+- Milestone 2 (done 2026-12-19): custom version identification, toolkit 0.1.0
+  (`docs/versioning.md`), hardware tested by Tom: 14 self tests pass, tinySA-App works.
+- Milestone 3 (current): Toolkit home screen and Band Scan, toolkit 0.2.0 (`docs/toolkit.md`).
+  Form menu rows for now; a custom tile interface is decided after testing on the device.
 - Feature work (later, each evaluated for feasibility first): repeater testing, harmonics,
   spectral purity / spurious emissions, FM deviation, CTCSS frequency and deviation, RF power
   with external attenuation, interference hunting, occupied bandwidth, adjacent channel power,
@@ -100,10 +102,18 @@ a `.bin`/`.hex` byte-identical to the official `tinySA4_v1.4-354-gd17726a` relea
 - Thread stacks: sweep/UI 1,224 B, shell 450 B, USB MSC 384 B. Tom can check stack headroom on
   the device with the console command `threads`.
 - 8 compiler warnings, all in upstream/ChibiOS code. Our own code must add none.
-- Toolkit 0.1.0 adds 48 B of flash (version text), no RAM.
+- Toolkit 0.1.0 adds 40 B of flash (version text, clean build of 391ae93), no RAM.
+- Toolkit 0.2.0 (Toolkit screens, Band Scan): 214,716 B flash (+2,184 B), 30.3 KB free, RAM unchanged.
 Report the flash/RAM/stack delta of every change against this baseline.
 
 ## Upstream code facts worth knowing
+
+- Toolkit code lives in `toolkit.c`, `#include`d by `ui.c` (like `vna_browser.c`); hooks in
+  upstream files stay minimal and inside `#ifdef TOOLKIT_VERSION`. New buttons in existing menus
+  go LAST: the USB `menu` command addresses buttons by position.
+- `reset_settings()` (LOAD DEFAULTS) does not reset EXTERNAL GAIN; Toolkit code that loads
+  defaults clears it explicitly. Above 800 MHz the low input mode needs `config.ultra`.
+- Toolkit presets are receive scan ranges only, never used for the signal generator.
 
 - Versions: `VERSION` must keep the official format `tinySA4_vA.B-N-gHASH` (status panel,
   `version` command, tinySA-App, SD update header depend on it). It names the upstream base

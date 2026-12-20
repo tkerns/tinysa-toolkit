@@ -5890,6 +5890,12 @@ static const menuitem_t menu_storage[] = {
 };
 #endif
 
+#ifdef TOOLKIT_VERSION
+// tinySA Toolkit, in toolkit.c (included below)
+static const menuitem_t menu_toolkit[];
+static UI_FUNCTION_ADV_CALLBACK(menu_toolkit_acb);
+#endif
+
 #ifdef TINYSA4
 const menuitem_t menu_mode[] = {
 //  { MT_FORM | MT_TITLE,                 0,                      "tinySA MODE",           NULL},
@@ -5897,6 +5903,9 @@ const menuitem_t menu_mode[] = {
   { MT_FORM | MT_ADV_CALLBACK | MT_ICON,    I_LOW_OUTPUT+I_SINE,   "Signal Generator",     menu_mode_acb},
 //  { MT_FORM | MT_ADV_CALLBACK | MT_ICON,    I_HIGH_OUTPUT+I_GEN,    "%s to HIGH out",    menu_mode_acb},
   { MT_FORM | MT_ADV_CALLBACK | MT_ICON,    I_CONNECT+I_GEN,        "Calibration Output: %s",   menu_sreffer_acb},
+#ifdef TOOLKIT_VERSION
+  { MT_FORM | MT_ADV_CALLBACK | MT_ICON,    I_LOW_INPUT+I_SA,       "tinySA Toolkit",         menu_toolkit_acb},  // last: keeps the "menu" command numbers
+#endif
   { MT_FORM | MT_NONE,     0, NULL, NULL } // sentinel
 };
 #else
@@ -5927,6 +5936,9 @@ static const menuitem_t menu_top[] = {
 #endif
   { MT_SUBMENU,  0, "CONFIG",       menu_config},
   { MT_SUBMENU,  0, "MODE",         menu_mode},
+#ifdef TOOLKIT_VERSION
+  { MT_ADV_CALLBACK, 0, "TOOLKIT",  menu_toolkit_acb},   // last: keeps the "menu" command numbers
+#endif
   { MT_NONE,     0, NULL, NULL } // sentinel,
  // MENUITEM_CLOSE,
 };
@@ -8114,6 +8126,10 @@ ui_mode_normal(void)
   area_height = AREA_HEIGHT_NORMAL;
   ui_mode = UI_NORMAL;
 }
+
+#ifdef TOOLKIT_VERSION
+#include "toolkit.c"
+#endif
 
 static void
 lever_move_marker(int status)
