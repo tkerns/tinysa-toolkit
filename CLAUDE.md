@@ -1,0 +1,110 @@
+# tinySA Toolkit
+
+Custom firmware for the tinySA Ultra, based on the official tinySA firmware by Erik Kaashoek
+(https://github.com/erikkaashoek/tinySA). Goal: a simplified, task-oriented RF measurement
+interface for amateur radio operators and repeater technicians, while keeping the complete
+original spectrum analyzer functionality accessible.
+
+## Status
+
+- Milestone 1 (current): reproducible build of the unmodified official firmware.
+- Milestone 2 (next): a minimal cosmetic change (custom version identification) to prove we can
+  safely build, flash and test our own firmware.
+- Feature work (later, each evaluated for feasibility first): repeater testing, harmonics,
+  spectral purity / spurious emissions, FM deviation, CTCSS frequency and deviation, RF power
+  with external attenuation, interference hunting, occupied bandwidth, adjacent channel power,
+  amateur band presets, simplified signal generator, better touch navigation.
+  Note: upstream already has several of these as MEASURE modes (harmonic, fm, occupied_width,
+  channel_power, ...). Reuse them before writing anything new.
+
+## Target hardware
+
+- tinySA Ultra ZS405, hardware V0.4.5.1.1 (186)
+- STM32F303xC (ARM Cortex-M4F, 256 KB flash, 40 KB RAM), 480x320 touchscreen (ST7796S)
+- Firmware installed: `tinySA4_v1.4-354-gd17726a` (all 14 self tests pass)
+- USB serial: COM7
+- Build target: `make TARGET=F303` (the default target `F072` is the original tinySA, not ours)
+
+## Working with Tom
+
+- Tom is an experienced web developer (PHP, Laravel, JavaScript, Python, Git) and radio amateur;
+  his C experience is mostly Arduino. He wants to LEARN embedded C through this project:
+  explain what code does and why, especially anything embedded-specific (volatile, ISRs, DMA,
+  linker sections, stack/RAM limits, fixed vs float math, ChibiOS threads). Don't just dump code.
+- He has an Aeroflex IFR 1600 service monitor to validate RF measurements.
+- Challenge his suggestions when there is a sound technical reason.
+- Work in small, incremental, testable steps, one milestone at a time.
+
+## Development principles
+
+- Keep the architecture as simple as reasonably possible; no unnecessary abstractions,
+  dependencies or architectural changes.
+- Reuse existing measurement algorithms (sa_core.c, ui.c, sa_cmd.c) instead of reinventing them.
+- Preserve measurement accuracy, calibration and hardware compatibility.
+- Stay as close to upstream as practical so upstream updates keep merging cleanly: prefer adding
+  code in new files and small hooks over rewriting upstream code.
+- Watch flash, RAM and stack use on every change (see "Resource budgets").
+- Explain significant technical decisions and tradeoffs.
+
+## Safety rules (hard)
+
+- NEVER flash hardware. Claude never runs dfu-util, `make flash`, `fwupdate`, tinySA-App or
+  anything that writes to the device. Tom flashes, every time, by hand.
+- Do not send commands to the device on COM7 unless Tom asks for that specific command; never
+  send commands that change config, calibration or flash (e.g. `saveconfig`, `clearconfig`,
+  `reset dfu`, `fwupdate`, calibration commands).
+- NEVER read, modify, move or overwrite Tom's original firmware/flash backups.
+- Never commit firmware binaries (.bin/.hex/.dfu/.elf) to git, and never publish them.
+- Never push. Tom does all pushing. The GitHub repo stays private unless Tom says otherwise.
+- Keep the GPL v3 license headers and copyright notices in all upstream files.
+
+## Repository layout
+
+- Remotes: `origin` = private github.com/tkerns/tinysa-toolkit; `upstream` =
+  erikkaashoek/tinySA (fetch only, push URL set to DISABLED).
+- `upstream-main`: exact mirror of upstream/main. Only fast-forward it; never commit to it.
+- `main`: our work = upstream history + our commits. Take upstream updates with
+  `git fetch upstream --tags` then `git merge upstream/main` (merge, never rebase).
+- Keep all upstream tags: the firmware version string comes from `git describe --tags`.
+- `C:\Projects\tinysa-baseline`: a git worktree detached at the upstream commit we are based on,
+  used to build the unmodified official firmware for comparison.
+- Submodule `ChibiOS` comes from github.com/edy555/ChibiOS (pinned commit, public).
+- `core.autocrlf=false` in this repo, so files stay byte-identical (LF) to upstream.
+- Upstream `.gitignore` ignores `build*`, `python`, `*.py`, `*.xml`, `ChibiOS`: do not name our
+  own files like that (e.g. no `build.sh`), or add explicit `!` exceptions.
+
+## Build
+
+Toolchain: Arm GNU Toolchain 11.3.Rel1 (`arm-none-eabi-gcc 11.3.1 20220712`) EXACTLY.
+Upstream states that other GCC versions produce firmware with noise or self-test failures
+(the RF timing depends on how fast the compiled code runs; upstream issues #70 and #152).
+Never use another compiler version, and never change optimisation flags without measuring.
+
+Build (Git Bash): `scripts/fw-make.sh` (this checkout) or `scripts/fw-make.sh ../tinysa-baseline`.
+It refuses any other compiler version, always builds clean with `TARGET=F303`, and prints
+version, memory use, warnings and SHA-256. Tools live in `C:\Tools` (Arm GNU Toolchain 11.3.Rel1
+zip, xPack make 4.4.1). Details, baseline numbers and verification: `docs/compiling.md`.
+
+Verified 2026-12-14: building upstream `d17726a` with `--build-time "2026-12-13 15:55:57"` gives
+a `.bin`/`.hex` byte-identical to the official `tinySA4_v1.4-354-gd17726a` release
+(SHA-256 `1505172e...1801`). Official release files are kept outside the repo in
+`C:\Projects\tinysa-reference\`.
+
+## Resource budgets (STM32F303xC), baseline v1.4-354-gd17726a
+
+- Flash: 212,492 of 245,760 B used, 33,268 B (32.5 KB) free. The last 16 KB (0x0803C000) hold
+  config/calibration/presets and are not part of the firmware image.
+- RAM (40 KB): .data 3,772 + .bss 30,376 + stacks 1,664 B static; the 5,144 B left is the
+  ChibiOS heap, unused by the application = the practical free RAM. Large buffers will not fit.
+- CCM RAM (8 KB): 4,544 B used, 3,648 B free.
+- Thread stacks: sweep/UI 1,224 B, shell 450 B, USB MSC 384 B. Tom can check stack headroom on
+  the device with the console command `threads`.
+- 8 compiler warnings, all in upstream/ChibiOS code. Our own code must add none.
+Report the flash/RAM/stack delta of every change against this baseline.
+
+## Upstream code facts worth knowing
+
+- `main.c` `info_about[]` (CONFIG > VERSION screen and `info` command) contains the copyright
+  and GPL notices: keep them. Its "Build Time" line is the only build-to-build difference.
+- The Ultra image carries a header (`.fwinfo`) and trailer (`.fwtrailer`) for the SD-card
+  firmware update (`fw_update.c`); the trailer CRC is left unset (0xFFFFFFFF), as upstream does.
