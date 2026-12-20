@@ -23,12 +23,12 @@ Status levels, each one includes the ones before it:
 | RF Calculator (dBm, W, V RMS at 50 ohm; attenuator arithmetic) | 0.4.0 | Bench-tested | Tom confirmed power, voltage and attenuation calculations: 0, +30, +50 and -60 dBm, reverse entry of 5 W, source +36.99 dBm with 40 or 70 dB loss and -30 dBm target. Open: keypad cancel, separate regression check of analyzer settings, unit entry/display edge cases |
 | Repeater tools | | Planned | |
 | RF power with external attenuation | | Planned | |
-| Attenuator Profiles (8 named losses, picked with EXT GAIN) | 0.5.0 | Implemented | own flash page 0x0803F800, explicit SAVE with read back; to bench-test: save, power cycle, profiles back; name shown and cleared on another EXT GAIN (keypad, USB `ext_gain`); cancel on name and loss keypads; Harmonic Check / Spectral Purity levels with a profile. Next milestone: profiles survive a firmware update. Not tested: `clearconfig` (it would erase the calibration). Deferred: power rating and warnings, SD import/export |
-| Spectral Purity (close-in, 200 kHz / 2 MHz / 20 MHz) | 0.5.0 | Implemented | 6 strongest peaks in dBc with offsets, carrier lock, bounded skirt exclusion; to bench-test: a known sideband or spur (IFR 1600 modulation off, a second generator), carrier off and back, a second signal near the carrier does not take over, clamped range near 1 MHz, the three spans, HOLD/RUN, EXT GAIN |
+| Attenuator Profiles (8 named losses, picked with EXT GAIN) | 0.5.0 | Bench-tested | saving, persistence across a power cycle, selection, and clearing of the name on a manual EXT GAIN passed. Next milestone: profiles survive a firmware update. Not tested: `clearconfig` (it would erase the calibration). Deferred: power rating and warnings, SD import/export |
+| Spectral Purity (close-in, 200 kHz / 2 MHz / 20 MHz) | 0.5.0 | Bench-tested | all three spans, carrier loss detected and recovered. IFR 1600 146.520 MHz -30 dBm: carrier -30.3 dBm; recurring peaks at -314.0 and -376.4 kHz, other peaks changed frequency between sweeps. Open: a known spur or sideband level against a reference, a second signal next to the carrier, clamped range. Improvement: peak persistence (shared with Signal Hunt) |
 | FM deviation | | Planned | upstream MEASURE > FM |
 | CTCSS frequency and deviation | | Planned | |
 | Receiver sensitivity | | Planned | uses the signal generator |
-| Signal hunt (interference hunting) | | Planned | reuse `tk_peaks()` (0.5.0) |
+| Signal hunt (interference hunting) | | Planned | reuse `tk_peaks()` (0.5.0); add peak persistence (count how often a peak recurs at the same frequency), also for Spectral Purity |
 | Occupied bandwidth | | Planned | upstream MEASURE > OCCUPIED BW |
 | Adjacent channel power | | Planned | upstream MEASURE > CHANNEL POWER |
 | Simplified RF generator | | Planned | |
@@ -37,3 +37,14 @@ Status levels, each one includes the ones before it:
 ## Bench-test record: 0.4.0 (2026-12-20)
 
 Firmware commit: `584f09c677b2d8359ed3ec2fa38261ae4b421b71`. Both milestone 5 features passed functional bench tests. The distortion classifications are conditional evidence, not proof of harmonic origin or a calibration of the analyzer. No RF measurement is promoted to Validated by these tests. Flash budget reported for the clean-equivalent build: 224,224 B used, approximately 21.0 KB available.
+
+## Bench-test record: 0.5.0 (2026-12-20)
+
+Firmware commit `18eb99d` (tag `toolkit-v0.5.0`), 228,824 B, SHA-256 `9894fdeb...522b`.
+Spectral Purity: the three spans, carrier-loss detection and recovery passed. With the IFR 1600 at
+146.520 MHz and -30 dBm the carrier read -30.3 dBm; two peaks recurred at -314.0 and -376.4 kHz
+offset, other peaks changed frequency from sweep to sweep (noise peaks just over the detection
+level, or intermittent signals): the reason for peak persistence as a future improvement. Their
+origin (transmitter or analyzer) is not established. Attenuator Profiles: saving, persistence
+across a power cycle, selection and manual EXT GAIN override passed. No RF measurement is
+promoted to Validated by these tests.

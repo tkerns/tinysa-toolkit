@@ -17,7 +17,9 @@ original spectrum analyzer functionality accessible.
   IFR 1600.
 - Milestone 5 (done 2026-12-20): analyzer distortion check in Harmonic Check and RF Calculator,
   toolkit 0.4.0 (tag `toolkit-v0.4.0`), bench tested by Tom against the IFR 1600.
-- Milestone 6 (current): Spectral Purity and Attenuator Profiles, toolkit 0.5.0 (one release).
+- Milestone 6 (done 2026-12-20): Spectral Purity and Attenuator Profiles, toolkit 0.5.0 (tag
+  `toolkit-v0.5.0`), bench tested by Tom against the IFR 1600.
+- Next: Signal Hunt (investigation).
 - Flash goal: at least 5 KB free at project completion.
 - `docs/roadmap.md` is the canonical feature checklist (Planned / Implemented / Bench-tested /
   Validated): update it with every milestone and every test Tom reports.
