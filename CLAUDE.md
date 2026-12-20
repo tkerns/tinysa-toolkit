@@ -10,8 +10,11 @@ original spectrum analyzer functionality accessible.
 - Milestone 1 (done 2026-12-14): reproducible build of the unmodified official firmware.
 - Milestone 2 (done 2026-12-19): custom version identification, toolkit 0.1.0
   (`docs/versioning.md`), hardware tested by Tom: 14 self tests pass, tinySA-App works.
-- Milestone 3 (current): Toolkit home screen and Band Scan, toolkit 0.2.0 (`docs/toolkit.md`).
-  Form menu rows for now; a custom tile interface is decided after testing on the device.
+- Milestone 3 (done 2026-12-19): Toolkit home screen and Band Scan, toolkit 0.2.0
+  (`docs/toolkit.md`), hardware tested by Tom: 14 self tests pass, Band Scan works. Form menu
+  rows for now; a custom tile interface is decided after more testing on the device.
+- Milestone 4 (current): Harmonic Check, toolkit 0.3.0 (`docs/toolkit.md`). Deferred: checking
+  for analyzer-made harmonics by changing the internal attenuation.
 - Feature work (later, each evaluated for feasibility first): repeater testing, harmonics,
   spectral purity / spurious emissions, FM deviation, CTCSS frequency and deviation, RF power
   with external attenuation, interference hunting, occupied bandwidth, adjacent channel power,
@@ -104,12 +107,15 @@ a `.bin`/`.hex` byte-identical to the official `tinySA4_v1.4-354-gd17726a` relea
 - 8 compiler warnings, all in upstream/ChibiOS code. Our own code must add none.
 - Toolkit 0.1.0 adds 40 B of flash (version text, clean build of 391ae93), no RAM.
 - Toolkit 0.2.0 (Toolkit screens, Band Scan): 214,716 B flash (+2,184 B), 30.3 KB free, RAM unchanged.
+- Toolkit 0.3.0 (Harmonic Check): 220,132 B flash (+5,416 B), 25.0 KB free, .bss +120 B (heap 5,024 B).
 Report the flash/RAM/stack delta of every change against this baseline.
 
 ## Upstream code facts worth knowing
 
 - Toolkit code lives in `toolkit.c`, `#include`d by `ui.c` (like `vna_browser.c`); hooks in
-  upstream files stay minimal and inside `#ifdef TOOLKIT_VERSION`. New buttons in existing menus
+  upstream files stay minimal and inside `#ifdef TOOLKIT_VERSION`. Full-screen Toolkit pages use
+  `isFullScreenMode()` (ui.c) and the `toolkit_process()` call in the sweep loop (main.c).
+  Text on such pages: the 10x14 font is proportional (7-14 px), check widths against 400 px. New buttons in existing menus
   go LAST: the USB `menu` command addresses buttons by position.
 - `reset_settings()` (LOAD DEFAULTS) does not reset EXTERNAL GAIN; Toolkit code that loads
   defaults clears it explicitly. Above 800 MHz the low input mode needs `config.ultra`.

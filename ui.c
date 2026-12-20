@@ -268,8 +268,15 @@ void set_ui_text(char *text)
 }
 #endif
 
+#ifdef TOOLKIT_VERSION
+static bool toolkit_full_screen(void);  // toolkit.c: the Harmonic Check results page is shown
+#endif
+
 bool isFullScreenMode(void) {
   if (UI_OFF) return true;              // draw_all() and the sweep progress bar draw nothing
+#ifdef TOOLKIT_VERSION
+  if (toolkit_full_screen()) return true;
+#endif
 #ifdef __SD_FILE_BROWSER__
   return ui_mode == UI_BROWSER;
 #else

@@ -213,6 +213,10 @@ void shell_run_pending(bool ui_wait)
   }
 }
 
+#ifdef TOOLKIT_VERSION
+void toolkit_process(bool completed);    // toolkit.c, included by ui.c
+#endif
+
 static THD_FUNCTION(Thread1, arg)
 {
   (void)arg;
@@ -395,6 +399,9 @@ static THD_FUNCTION(Thread1, arg)
     }
 #endif // __USE_RTC__
 
+#ifdef TOOLKIT_VERSION
+    toolkit_process(completed);           // toolkit.c: Harmonic Check analysis and results page
+#endif
     // plot trace and other indications as raster
     draw_all(completed);  // flush markmap only if scan completed to prevent
                           // remaining traces

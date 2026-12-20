@@ -78,7 +78,7 @@ VERSION_FILE = version.txt
 # into HEAD, so VERSION reads exactly as in the official firmware (tinySA-App, the "version"
 # command, the status panel and the SD card update all see the format they expect).
 # Our own version is TOOLKIT_VERSION, with the commit it is built from in TOOLKIT_COMMIT.
-TOOLKIT_VERSION = 0.2.0
+TOOLKIT_VERSION = 0.3.0
 UPSTREAM_REF ?= upstream/main
 UPSTREAM_BASE = $(strip $(shell git merge-base HEAD $(UPSTREAM_REF) 2>/dev/null))
 ifeq ($(UPSTREAM_BASE),)

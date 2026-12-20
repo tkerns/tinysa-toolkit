@@ -173,6 +173,664 @@ static UI_FUNCTION_CALLBACK(menu_toolkit_classic_cb)
   toolkit_goto(0, menu_top);
 }
 
+// ==============================================================================================
+// Harmonic Check: the levels of the 2nd to 8th harmonic of a transmitter, relative to its
+// fundamental (dBc). It reuses upstream's MEASURE > HARMONIC (measurement M_IMD):
+//  - multi band sweep (setting.bands[], __BANDS__): band 0 is the fundamental +/-100 kHz, band n-1
+//    harmonic n. The sweep points are shared over the bands only, so the RBW is a few kHz instead
+//    of the 850 kHz of a full 0 .. 8*f sweep: a noise floor about 20 dB lower.
+//  - marker 0 tracks the strongest signal (the fundamental), markers 1..7 are delta markers that
+//    upstream moves to the peak near n*f after every sweep (sa_core.c, search_maximum()).
+// On top of that this code checks every sweep: the fundamental must be in band 0 and well above
+// its noise floor, a harmonic counts as measured only when it is clearly above its band's floor.
+// Upstream averages 4 sweeps; here every sweep stands alone (AV_OFF), so a carrier that goes
+// away clears the results at once instead of fading out of an average.
+//
+// It all runs in the sweep thread: toolkit_process() is called from its loop (main.c) after
+// every pass, the UI (ui_process()) runs in that same thread, so no locking is needed.
+
+#define HC_HARMONICS      7               // H2 .. H8: bands 1..7 and markers 1..7
+#if MARKERS_MAX < HC_HARMONICS + 1 || BANDS_MAX < HC_HARMONICS + 1
+#error "Harmonic Check needs 8 markers and 8 bands"
+#endif
+#define HC_HALF_SPAN      100000U         // Hz, each band is n*f +/- 100 kHz
+#define HC_MIN_FUND       1000000U        // Hz, lowest fundamental
+#define HC_FIND_START     1500000U        // Hz, AUTO FIND starts above the 0 Hz LO feedthrough
+#define HC_FIND_ULTRA     1350000000U     // Hz, AUTO FIND stop with ULTRA on (covers 23 cm)
+#define HC_ZOOM_HALF      2000000U        // Hz, AUTO FIND second sweep: peak +/-2 MHz
+#define HC_FIND_MIN_DBM   (-60.0f)        // AUTO FIND ignores weaker signals (at the input)
+#define HC_FUND_MIN_DB    20.0f           // fundamental: at least this far above its floor
+#define HC_DETECT_DB      6.0f            // harmonic: at least this far above its floor
+#define HC_APPROX_DB      10.0f           // below this margin it is shown as approximate (~)
+
+enum { HC_OFF, HC_START, HC_FIND_WIDE, HC_FIND_ZOOM, HC_CONFIRM, HC_MEASURE };
+enum { HC_OUT_OF_RANGE, HC_NOT_DETECTED, HC_APPROX, HC_MEASURED };
+
+typedef struct {
+  float   level;                          // dBm at the input connector
+  float   floor;                          // dBm at the input, median of the band: the noise floor
+  uint8_t status;                         // HC_OUT_OF_RANGE .. HC_MEASURED
+  bool    lo_harmonic;                    // measured in the analyzer's LO harmonic mode
+} hc_harmonic_t;
+
+static struct {
+  uint8_t state;                          // HC_OFF .. HC_MEASURE
+  uint8_t sweeps;                         // sweeps analysed since the measurement was set up
+  bool    valid;                          // the last sweep found the fundamental
+  bool    shown;                          // the results page was drawn in the last pass
+  bool    full;                           // redraw the whole page
+  bool    dirty;                          // new values: redraw the values
+  bool    menu_dirty;                     // button labels changed
+  const char *msg;                        // a note for the START page (why we are back there)
+  freq_t  f0;                             // Hz, the fundamental the bands are set up for
+  freq_t  f_meas;                         // Hz, measured fundamental (marker 0, interpolated)
+  float   in0;                            // dBm, fundamental level at the input connector
+  hc_harmonic_t h[HC_HARMONICS];          // h[0] is H2
+} hc;
+
+static const menuitem_t menu_toolkit_harm[];
+
+// The results page is drawn by this code instead of the spectrum: isFullScreenMode() (ui.c) asks
+// this, so draw_all() and the sweep progress bar leave the screen alone. It is shown while the
+// Harmonic Check side menu is open; with the menu closed the normal spectrum shows.
+static bool toolkit_full_screen(void)
+{
+  return hc.state != HC_OFF && ui_mode == UI_MENU && menu_stack[menu_current_level] == menu_toolkit_harm;
+}
+
+static void hc_set_state(uint8_t state)
+{
+  hc.state = state;
+  hc.sweeps = 0;                          // sweeps counted from here
+  hc.full = hc.menu_dirty = true;
+}
+
+// Level at the tinySA input connector. The displayed levels have EXTERNAL GAIN taken out
+// (display = input - external gain, so a 40 dB attenuator, EXT GAIN -40, shows the source level).
+// All levels are kept as input levels: changing EXT GAIN can then never mix two corrections.
+static float hc_input_level(float displayed)
+{
+  return displayed + setting.external_gain;
+}
+
+// Noise floor of the sweep points from..to: their median, found by bisection on the level, so no
+// buffer is needed (the points of a band are not sorted, and the sweep thread has little stack).
+// A narrow carrier covers only a few points of a band, so it does not move the median.
+static float hc_floor(int from, int to)
+{
+  const float *v = measured[TRACE_ACTUAL];
+  float lo = v[from], hi = v[from];
+  for (int i = from; i <= to; i++) {
+    if (v[i] < lo) lo = v[i];
+    if (v[i] > hi) hi = v[i];
+  }
+  const int n = to - from + 1;
+  for (int k = 0; k < 12; k++) {          // 12 halvings: (hi-lo)/4096, far below 0.1 dB
+    float mid = (lo + hi) * 0.5f;
+    int below = 0;
+    for (int i = from; i <= to; i++)
+      if (v[i] < mid) below++;
+    if (2 * below < n) lo = mid; else hi = mid;
+  }
+  return (lo + hi) * 0.5f;
+}
+
+static int hc_peak_index(void)
+{
+  const float *v = measured[TRACE_ACTUAL];
+  int best = 0;
+  for (int i = 1; i < sweep_points; i++)
+    if (v[i] > v[best]) best = i;
+  return best;
+}
+
+// Known starting point for every step, as PRESET > LOAD DEFAULTS (see toolkit_band_scan()).
+// EXTERNAL GAIN is not touched here: it is cleared on entry and set with the EXT GAIN button.
+static void hc_defaults(void)
+{
+  reset_settings(M_LOW);
+  set_refer_output(-1);
+  sweep_mode |= SWEEP_ENABLE;             // a HOLD ends with any new step
+}
+
+// AUTO FIND, step 1: a wide sweep; hc_sweep_done() takes its strongest signal.
+static void hc_find(void)
+{
+  hc_defaults();
+  freq_t stop = config.ultra ? HC_FIND_ULTRA : NORMAL_MAX_FREQ;
+  if (stop > maxFreq)
+    stop = maxFreq;
+  set_sweep_frequency(ST_START, HC_FIND_START);
+  set_sweep_frequency(ST_STOP, stop);
+  hc.msg = NULL;
+  hc_set_state(HC_FIND_WIDE);
+}
+
+// Set up the harmonic measurement for fundamental f0, as upstream's MEASURE > HARMONIC does with
+// a span of 200 kHz (ui.c, menu_measure_acb(), case M_IMD), then check every sweep.
+static void hc_measure(freq_t f0)
+{
+  hc_defaults();                          // also updates maxFreq (ULTRA on or off)
+  if (f0 < HC_MIN_FUND || f0 + HC_HALF_SPAN > maxFreq) {
+    drawMessageBox("Fundamental out of range",
+                   config.ultra ? "1 MHz .. analyzer max" : "1 .. 800 MHz, more with ULTRA", 3000);
+    hc.msg = "Fundamental out of range.";
+    hc_set_state(HC_START);
+    return;
+  }
+  const freq_t lo_harmonic_from = config.harmonic_start ? config.harmonic_start : ULTRA_MAX_FREQ;
+  for (int n = 1; n <= HC_HARMONICS + 1; n++) {
+    band_t *b = &setting.bands[n - 1];
+    const freq_t f = f0 * n;
+    b->start = f - HC_HALF_SPAN;
+    b->end = f + HC_HALF_SPAN;
+    b->enabled = (b->end <= maxFreq);     // out of range: no band, the row says so
+    b->name[0] = 0;
+    if (n >= 2) {
+      hc.h[n - 2].status = b->enabled ? HC_NOT_DETECTED : HC_OUT_OF_RANGE;
+      hc.h[n - 2].lo_harmonic = config.ultra && f > lo_harmonic_from;
+    }
+  }
+  setting.multi_band = true;
+  setting.multi_trace = false;
+  update_bands();                         // shares the sweep points over the enabled bands
+  for (int i = 1; i < MARKERS_MAX; i++) { // delta markers relative to marker 0, as upstream
+    markers[i].mtype = M_DELTA;
+    markers[i].ref = 0;
+    markers[i].trace = TRACE_ACTUAL;
+    markers[i].enabled = M_DISABLED;      // upstream enables those it finds
+  }
+  set_average(TRACE_ACTUAL, AV_OFF);
+  set_measurement(M_IMD);
+  hc.f0 = hc.f_meas = f0;
+  hc.valid = false;
+  hc_set_state(HC_MEASURE);
+}
+
+// Called after every complete sweep of a measurement: check the fundamental, then each harmonic.
+static void hc_analyze(void)
+{
+  const float *v = measured[TRACE_ACTUAL];
+  const band_t *b0 = &setting.bands[0];
+  const int i0 = markers[0].index;
+  if (hc.sweeps < 255)
+    hc.sweeps++;
+  hc.dirty = true;
+  // The first sweep after the setup is not used: auto attenuation may still change after it.
+  // The fundamental must be in its own band (marker 0 follows the strongest signal anywhere)
+  // and well above that band's floor, else there is nothing to relate the harmonics to.
+  // Upstream only searches the harmonics when marker 0 is past point 10 (sa_core.c), else the
+  // harmonic markers are left from an earlier sweep: such a sweep is not valid either.
+  hc.valid = hc.sweeps >= 2
+          && i0 > 10 && i0 >= b0->start_index && i0 <= b0->stop_index
+          && v[i0] >= hc_floor(b0->start_index, b0->stop_index) + HC_FUND_MIN_DB;
+  if (!hc.valid) {
+    for (int i = 1; i < MARKERS_MAX; i++) // no stale harmonic markers on the spectrum either
+      markers[i].enabled = M_DISABLED;
+    return;
+  }
+  hc.f_meas = markers[0].frequency;       // interpolated by upstream's peak tracking
+  hc.in0 = hc_input_level(v[i0]);
+  // The bands are centred on n*f0. A carrier off f0 (a typed frequency is rounded) puts harmonic
+  // n n times as far off its band centre: with H8 more than 25 kHz off, a harmonic could fall
+  // outside its band and wrongly show as not detected. Then set the bands up again around the
+  // measured frequency (of the same carrier, inside band 0), and wait for the next sweeps.
+  const freq_t diff = hc.f_meas > hc.f0 ? hc.f_meas - hc.f0 : hc.f0 - hc.f_meas;
+  if (diff * (HC_HARMONICS + 1) > HC_HALF_SPAN / 4) {
+    hc_measure((hc.f_meas + 50) / 100 * 100);
+    return;
+  }
+  for (int k = 0; k < HC_HARMONICS; k++) {
+    const band_t *b = &setting.bands[k + 1];
+    hc_harmonic_t *h = &hc.h[k];
+    marker_t *m = &markers[k + 1];
+    if (!b->enabled) {                    // upstream searched at index 0 for it: hide that
+      m->enabled = M_DISABLED;
+      continue;
+    }
+    h->floor = hc_input_level(hc_floor(b->start_index, b->stop_index));
+    const bool found = m->enabled && m->index >= b->start_index && m->index <= b->stop_index;
+    h->level = found ? hc_input_level(v[m->index]) : h->floor;
+    if (found && h->level >= h->floor + HC_APPROX_DB)
+      h->status = HC_MEASURED;
+    else if (found && h->level >= h->floor + HC_DETECT_DB)
+      h->status = HC_APPROX;
+    else
+      h->status = HC_NOT_DETECTED;
+  }
+}
+
+static void hc_sweep_done(void)
+{
+  if (hc.state != HC_FIND_WIDE && hc.state != HC_FIND_ZOOM && hc.state != HC_MEASURE)
+    return;                               // nothing to do with the sweep
+  // Settings changed elsewhere (a USB command, ...): the results would not mean anything.
+  if (setting.mode != M_LOW || (hc.state == HC_MEASURE && (setting.measurement != M_IMD || !setting.multi_band))) {
+    hc.msg = "Settings were changed elsewhere.";
+    hc_set_state(HC_START);
+    return;
+  }
+  switch (hc.state) {
+  case HC_FIND_WIDE:
+  case HC_FIND_ZOOM: {
+    if (++hc.sweeps < 2)
+      break;                              // the first sweep may have started before the change
+    const int i = hc_peak_index();
+    if (hc_input_level(measured[TRACE_ACTUAL][i]) < HC_FIND_MIN_DBM) {
+      hc.msg = "No signal above -60 dBm found.";
+      hc_set_state(HC_START);
+      break;
+    }
+    if (hc.state == HC_FIND_WIDE) {       // step 2: sweep again, +/-2 MHz around the peak
+      const freq_t f = getFrequency(i);
+      set_sweep_frequency(ST_START, f > HC_ZOOM_HALF + HC_MIN_FUND ? f - HC_ZOOM_HALF : HC_MIN_FUND);
+      set_sweep_frequency(ST_STOP, f + HC_ZOOM_HALF);
+      hc_set_state(HC_FIND_ZOOM);
+    } else {                              // found: the user confirms it before measuring
+      markers[0].index = i;
+      interpolate_maximum(0);             // upstream's peak interpolation between points
+      hc.f0 = (markers[0].frequency + 50) / 100 * 100;   // to 100 Hz
+      hc.in0 = hc_input_level(measured[TRACE_ACTUAL][i]);
+      hc_set_state(HC_CONFIRM);
+    }
+    break;
+  }
+  case HC_MEASURE:
+    hc_analyze();
+    break;
+  }
+}
+
+// ---- Results page ----------------------------------------------------------------------------
+// 400 x 320 pixels left of the side menu. Fonts: 10x14 (as the form menus), 7x11 bold (footer),
+// and the 10x14 font doubled for the fundamental frequency.
+
+#define HC_W          (LCD_WIDTH - MENU_BUTTON_WIDTH)
+#define HC_HEADER_H   24
+#define HC_BIG_Y      28
+#define HC_LINE_A_Y   62
+#define HC_LINE_B_Y   80
+#define HC_TABLE_Y    100
+#define HC_ROW_Y      118
+#define HC_ROW_H      21
+#define HC_FOOT_Y     268
+#define HC_FOOT_H     17
+#define HC_COL_FREQ   40
+#define HC_COL_LEVEL  184
+#define HC_BAR_X      296
+#define HC_BAR_W      96
+
+static void hc_fill(int y, int h)
+{
+  ili9341_set_background(LCD_BG_COLOR);
+  ili9341_fill(0, y, HC_W, h);
+}
+
+static void hc_text(int x, int y, uint16_t fg, const char *s)
+{
+  ili9341_set_foreground(fg);
+  ili9341_set_background(LCD_BG_COLOR);
+  ili9341_drawstring_10x14(s, x, y);
+}
+
+static void hc_small(int x, int y, uint16_t fg, const char *s)
+{
+  ili9341_set_foreground(fg);
+  ili9341_set_background(LCD_BG_COLOR);
+  ili9341_drawstring_7x13(s, x, y);
+}
+
+// "146.5200 MHz": freq_t is 64 bit, so print MHz and the fraction as two 32 bit numbers.
+// The texts on this page are kept short enough for 400 pixels (checked with the font widths).
+static void hc_format_freq(char *buf, int size, freq_t f, const char *unit)
+{
+  plot_printf(buf, size, "%u.%04u%s", (uint32_t)(f / 1000000), (uint32_t)((f % 1000000) / 100), unit);
+}
+
+// Width in pixels of a text in the 10x14 font (proportional: 7 to 14 pixels a character).
+static int hc_width(const char *s)
+{
+  int w = 0;
+  while (*s)
+    w += wFONT_GET_WIDTH((uint8_t)*s++);
+  return w;
+}
+
+static void hc_draw_big_freq(freq_t f, uint16_t fg)
+{
+  char buf[16];
+  hc_fill(HC_BIG_Y, 30);
+  hc_format_freq(buf, sizeof buf, f, "");
+  ili9341_set_foreground(fg);
+  ili9341_set_background(LCD_BG_COLOR);
+  int x = ili9341_drawstring_size(buf, 8, HC_BIG_Y, 2, HC_W);
+  ili9341_drawstring_10x14("MHz", x + 8, HC_BIG_Y + 12);
+}
+
+// Input level warnings, from the measured level of the fundamental at the input connector.
+// Limits from the tinySA Ultra specification: +6 dBm absolute maximum (0 dB attenuation),
+// 0 dBm suggested maximum, below -25 dBm for best measurements. The software only sees the
+// level after the signal has reached the input, so it warns; it cannot protect anything.
+static const char *hc_warning(float input, uint16_t *color)
+{
+  *color = LCD_LOW_BAT_COLOR;
+  if (input >= 6.0f)   return "+6 dBm or more at the input: ABOVE ABSOLUTE MAXIMUM!";
+  if (input >= 0.0f)   return "Above the 0 dBm suggested maximum: add attenuation!";
+  if (input >= -10.0f) return "Near the 0 dBm suggested maximum: add attenuation.";
+  *color = LCD_TRACE_1_COLOR;
+  if (input >= -25.0f) return "Above -25 dBm: the analyzer may add own harmonics.";
+  return NULL;
+}
+
+// The two level lines (fundamental at the input, at the source) and the warning footer lines.
+// "At the input" is the measured fundamental only: other signals add to the total input power.
+static void hc_draw_levels(float input, bool known)
+{
+  char buf[64];
+  hc_fill(HC_LINE_A_Y, 2 * 18);
+  if (known) {
+    plot_printf(buf, sizeof buf, "Fundamental at input: %.1f dBm", input);
+    hc_text(8, HC_LINE_A_Y, LCD_FG_COLOR, buf);
+    if (setting.external_gain != 0.0f)
+      plot_printf(buf, sizeof buf, "At the source: %.1f dBm  (EXT GAIN %+.1f dB)",
+                  input - setting.external_gain, setting.external_gain);
+    else
+      plot_printf(buf, sizeof buf, "EXT GAIN 0 dB: no attenuator correction");
+  } else {
+    plot_printf(buf, sizeof buf, "EXT GAIN %+.1f dB", setting.external_gain);
+  }
+  hc_small(8, HC_LINE_B_Y, LCD_DARK_GREY, buf);
+  uint16_t color = LCD_DARK_GREY;
+  const char *w = known ? hc_warning(input, &color) : NULL;
+  hc_fill(HC_FOOT_Y + HC_FOOT_H, 2 * HC_FOOT_H);
+  hc_small(8, HC_FOOT_Y + HC_FOOT_H, color, w ? w : "dBc: level relative to the measured fundamental.");
+  hc_small(8, HC_FOOT_Y + 2 * HC_FOOT_H, w ? color : LCD_DARK_GREY,
+           w ? "Software cannot protect the input. Reduce the level."
+             : "Other signals add to the total input power.");
+}
+
+static void hc_draw_row(int k)
+{
+  char buf[40];
+  const hc_harmonic_t *h = &hc.h[k];
+  const int n = k + 2;
+  const int y = HC_ROW_Y + k * HC_ROW_H;
+  const bool known = hc.valid || h->status == HC_OUT_OF_RANGE;
+  const uint16_t fg = (known && h->status >= HC_APPROX) ? LCD_FG_COLOR : LCD_DARK_GREY;
+  hc_fill(y, HC_ROW_H);
+  plot_printf(buf, sizeof buf, "H%d", n);
+  hc_text(8, y + 3, fg, buf);
+  const freq_t f = (hc.valid ? hc.f_meas : hc.f0) * n;
+  plot_printf(buf, sizeof buf, "%u.%03u MHz", (uint32_t)(f / 1000000), (uint32_t)((f % 1000000) / 1000));
+  hc_text(HC_COL_FREQ, y + 3, fg, buf);
+  if (h->status == HC_OUT_OF_RANGE) {
+    hc_text(HC_COL_LEVEL, y + 3, fg, config.ultra ? "out of range" : "needs ULTRA");
+    return;
+  }
+  if (!hc.valid)
+    return;                               // no number without a valid fundamental
+  if (h->status == HC_NOT_DETECTED) {
+    // Not a measured value: the level a harmonic would have needed to be detected here.
+    plot_printf(buf, sizeof buf, "N/D  (thr. %.0f dBc)", h->floor + HC_DETECT_DB - hc.in0);
+    hc_text(HC_COL_LEVEL, y + 3, fg, buf);
+    return;
+  }
+  const float dbc = h->level - hc.in0;
+  plot_printf(buf, sizeof buf, "%s%.1f dBc%s", h->status == HC_APPROX ? "~" : "", dbc, h->lo_harmonic ? " *" : "");
+  hc_text(HC_COL_LEVEL, y + 3, fg, buf);
+  int w = (int)((dbc + HC_BAR_W) + 0.5f); // 1 pixel per dB: 0 dBc full, -96 dBc empty
+  if (w > HC_BAR_W) w = HC_BAR_W;
+  if (w > 0) {
+    ili9341_set_background(LCD_M_NOISE);
+    ili9341_fill(HC_BAR_X, y + 5, w, HC_ROW_H - 10);
+  }
+}
+
+static void hc_draw_measure(void)
+{
+  char buf[64];
+  if (hc.valid) {
+    hc_draw_big_freq(hc.f_meas, LCD_FG_COLOR);
+  } else {
+    hc_draw_big_freq(hc.f0, LCD_DARK_GREY);
+  }
+  hc_draw_levels(hc.in0, hc.valid);
+  if (!hc.valid) {                        // a message in place of the harmonic levels
+    for (int k = 0; k < HC_HARMONICS; k++)
+      hc_draw_row(k);                     // numbers and frequencies only, no levels
+    hc_fill(HC_FOOT_Y, HC_FOOT_H);
+    if (hc.sweeps < 2) {
+      hc_small(8, HC_FOOT_Y, LCD_FG_COLOR, "Measuring ...");
+    } else {
+      hc_small(8, HC_FOOT_Y, LCD_LOW_BAT_COLOR, "FUNDAMENTAL NOT FOUND: no harmonic results.");
+    }
+    return;
+  }
+  for (int k = 0; k < HC_HARMONICS; k++)
+    hc_draw_row(k);
+  hc_fill(HC_FOOT_Y, HC_FOOT_H);
+  plot_printf(buf, sizeof buf, "RBW %.1f kHz   bands +/-100 kHz   sweep %d%s",
+              actual_rbw_x10 / 10.0f, hc.sweeps, hc.sweeps == 255 ? "+" : "");
+  hc_small(8, HC_FOOT_Y, LCD_DARK_GREY, buf);
+}
+
+static void hc_draw(bool full)
+{
+  char buf[64];
+  if (full)
+    hc_fill(0, LCD_HEIGHT);
+  // Header: title and what the measurement is doing
+  ili9341_set_background(LCD_BRIGHT_COLOR_BLUE);
+  ili9341_fill(0, 0, HC_W, HC_HEADER_H);
+  ili9341_set_foreground(LCD_FG_COLOR);
+  ili9341_drawstring_10x14("HARMONIC CHECK", 8, 5);
+  const char *status;
+  switch (hc.state) {
+  case HC_FIND_WIDE:
+  case HC_FIND_ZOOM: status = "SEARCHING"; break;
+  case HC_CONFIRM:   status = "CONFIRM"; break;
+  case HC_MEASURE:   status = is_paused() ? "HOLD" : "RUN"; break;
+  default:           status = "SET FUNDAMENTAL"; break;
+  }
+  if (hc.state == HC_MEASURE && is_paused())
+    ili9341_set_foreground(LCD_TRACE_1_COLOR);
+  ili9341_drawstring_10x14(status, HC_W - 8 - hc_width(status), 5);
+
+  if (hc.state == HC_MEASURE) {
+    if (full) {
+      hc_small(8, HC_TABLE_Y, LCD_DARK_GREY, "H");
+      hc_small(HC_COL_FREQ, HC_TABLE_Y, LCD_DARK_GREY, "Frequency");
+      hc_small(HC_COL_LEVEL, HC_TABLE_Y, LCD_DARK_GREY, "Level (dBc)");
+    }
+    hc_draw_measure();
+    return;
+  }
+  if (!full)
+    return;                               // the other pages do not change between sweeps
+  switch (hc.state) {
+  case HC_START:
+    if (hc.msg)
+      hc_text(8, 34, LCD_TRACE_1_COLOR, hc.msg);
+    hc_text(8, 60, LCD_FG_COLOR, "Set the fundamental:");
+    hc_text(8, 82, LCD_FG_COLOR, "FUND FREQ: type it on the keypad");
+    hc_text(8, 104, LCD_FG_COLOR, "AUTO FIND: strongest signal");
+    hc_text(8, 136, LCD_DARK_GREY, "Use an unmodulated carrier.");
+    hc_text(8, 158, LCD_DARK_GREY, "Keep the input below -25 dBm.");
+    hc_text(8, 180, LCD_DARK_GREY, "40 dB attenuator: EXT GAIN -40 dB");
+    hc_draw_levels(0, false);
+    break;
+  case HC_FIND_WIDE:
+  case HC_FIND_ZOOM:
+    hc_text(8, 60, LCD_FG_COLOR, "Searching the strongest signal ...");
+    plot_printf(buf, sizeof buf, "%s sweep, min. -60 dBm input",
+                hc.state == HC_FIND_WIDE ? "Wide" : "Narrow");
+    hc_text(8, 82, LCD_DARK_GREY, buf);
+    hc_draw_levels(0, false);
+    break;
+  case HC_CONFIRM:
+    hc_draw_big_freq(hc.f0, LCD_FG_COLOR);
+    hc_draw_levels(hc.in0, true);
+    hc_text(8, HC_TABLE_Y + 10, LCD_FG_COLOR, "Strongest signal found. Is it the");
+    hc_text(8, HC_TABLE_Y + 32, LCD_FG_COLOR, "transmitter's fundamental?");
+    hc_text(8, HC_TABLE_Y + 64, LCD_DARK_GREY, "USE THIS: measure its harmonics");
+    hc_text(8, HC_TABLE_Y + 86, LCD_DARK_GREY, "AUTO FIND: search again");
+    hc_text(8, HC_TABLE_Y + 108, LCD_DARK_GREY, "FUND FREQ: type the frequency");
+    break;
+  }
+}
+
+// Called by the sweep thread loop (main.c) after every pass, before the screen is drawn.
+void toolkit_process(bool completed)
+{
+  if (hc.state == HC_OFF || (sweep_mode & SWEEP_SELFTEST))
+    return;
+  if (completed)
+    hc_sweep_done();
+  if (!toolkit_full_screen() || UI_OFF) {
+    if (hc.shown)                         // the spectrum takes the screen back: draw it all
+      redraw_request |= REDRAW_AREA | REDRAW_FREQUENCY | REDRAW_CAL_STATUS | REDRAW_BATTERY;
+    hc.shown = false;
+    return;
+  }
+  // draw_all() leaves REDRAW_AREA set while the page is shown (it draws nothing then): a keypad
+  // or message box closed, so draw the page again, and clear it.
+  const bool full = !hc.shown || hc.full || (redraw_request & REDRAW_AREA);
+  redraw_request &= ~REDRAW_AREA;
+  if (full || hc.dirty)
+    hc_draw(full);
+  if (hc.menu_dirty)
+    draw_menu();
+  hc.shown = true;
+  hc.full = hc.dirty = hc.menu_dirty = false;
+}
+
+// ---- Harmonic Check callbacks ----------------------------------------------------------------
+
+static void hc_leave(void)
+{
+  hc.state = HC_OFF;                      // the analyzer keeps the harmonic sweep, as Band Scan
+  sweep_mode |= SWEEP_ENABLE;             // no HOLD left behind
+}
+
+// Home screen row: start from defaults, clear EXTERNAL GAIN (no hidden correction), then the
+// results page with its side menu, at level 2 above the Toolkit home.
+static UI_FUNCTION_CALLBACK(menu_toolkit_harm_cb)
+{
+  (void)item;
+  (void)data;
+  hc_defaults();
+  set_external_gain(0.0);
+  hc.msg = NULL;
+  hc.shown = false;
+  hc_set_state(HC_START);
+  toolkit_goto(2, menu_toolkit_harm);
+}
+
+// First button: what it does depends on the state.
+static UI_FUNCTION_ADV_CALLBACK(menu_hc_run_acb)
+{
+  (void)item;
+  (void)data;
+  if (b) {
+    const char *t = "HOLD";
+    switch (hc.state) {
+    case HC_CONFIRM:   t = "USE\nTHIS"; break;
+    case HC_FIND_WIDE:
+    case HC_FIND_ZOOM: t = "STOP\nFIND"; break;
+    case HC_MEASURE:   t = is_paused() ? "RUN" : "HOLD"; break;
+    default:           b->fg = LCD_DARK_GREY; break;   // nothing to hold yet
+    }
+    plot_printf(b->text, sizeof b->text, "%s", t);
+    return;
+  }
+  switch (hc.state) {
+  case HC_CONFIRM:
+    hc_measure(hc.f0);
+    break;
+  case HC_FIND_WIDE:
+  case HC_FIND_ZOOM:
+    hc.msg = "Search stopped.";
+    hc_set_state(HC_START);
+    break;
+  case HC_MEASURE:
+    toggle_sweep();                       // HOLD freezes sweep and results, RUN continues
+    hc.dirty = hc.menu_dirty = true;
+    break;
+  }
+}
+
+static UI_FUNCTION_CALLBACK(menu_hc_freq_cb)
+{
+  (void)item;
+  (void)data;
+  // The keypad is modal: ui_mode_keypad() returns when it is closed. On ENTER it stores the
+  // value in uistat and applies it as CENTER (undone by hc_measure()); on cancel it leaves
+  // uistat.value alone, so a negative marker tells the two apart.
+  uistat.value = -1;
+  kp_help_text = "Fundamental, unmodulated";
+  ui_mode_keypad(KM_CENTER);
+  if (uistat.value >= 0)
+    hc_measure(uistat.freq_value);
+  ui_mode_menu();                         // the keypad closes the side menu: open it again
+  hc.full = true;
+}
+
+static UI_FUNCTION_CALLBACK(menu_hc_find_cb)
+{
+  (void)item;
+  (void)data;
+  hc_find();
+}
+
+static UI_FUNCTION_ADV_CALLBACK(menu_hc_gain_acb)
+{
+  (void)item;
+  (void)data;
+  if (b) {
+    plot_printf(b->text, sizeof b->text, "EXT GAIN\n%+.1fdB", setting.external_gain);
+    return;
+  }
+  kp_help_text = "40 dB attenuator: -40";
+  ui_mode_keypad(KM_EXT_GAIN);            // as LEVEL > EXTERNAL GAIN
+  ui_mode_menu();
+  hc.full = true;
+}
+
+static UI_FUNCTION_CALLBACK(menu_hc_spectrum_cb)
+{
+  (void)item;
+  (void)data;
+  ui_mode_normal();                       // a touch or a jog press shows the results again
+}
+
+static UI_FUNCTION_CALLBACK(menu_hc_home_cb)
+{
+  (void)item;
+  (void)data;
+  hc_leave();
+  toolkit_goto(1, menu_toolkit);
+}
+
+static UI_FUNCTION_CALLBACK(menu_hc_classic_cb)
+{
+  (void)item;
+  (void)data;
+  hc_leave();
+  toolkit_goto(0, menu_top);
+}
+
+static const menuitem_t menu_toolkit_harm[] = {
+  { MT_TITLE,        0, "HARMONICS",        NULL },
+  { MT_ADV_CALLBACK, 0, MT_CUSTOM_LABEL,    menu_hc_run_acb },
+  { MT_CALLBACK,     0, "FUND\nFREQ",       menu_hc_freq_cb },
+  { MT_CALLBACK,     0, "AUTO\nFIND",       menu_hc_find_cb },
+  { MT_ADV_CALLBACK, 0, MT_CUSTOM_LABEL,    menu_hc_gain_acb },
+  { MT_CALLBACK,     0, "SPECTRUM",         menu_hc_spectrum_cb },
+  { MT_CALLBACK,     0, "TOOLKIT\nHOME",    menu_hc_home_cb },
+  { MT_CALLBACK,     0, "CLASSIC\nMENU",    menu_hc_classic_cb },
+  { MT_NONE,         0, NULL, NULL }  // sentinel
+};
+
 // ---- Menus -----------------------------------------------------------------------------------
 // Form screens hold at most 10 rows (LCD_HEIGHT/10 = 32 pixels each), the title and BACK included.
 
@@ -226,6 +884,7 @@ static const menuitem_t menu_toolkit_bands[] = {
 static const menuitem_t menu_toolkit[] = {
   { MT_FORM | MT_TITLE,   0, "tinySA Toolkit " TOOLKIT_VERSION, NULL },
   { MT_FORM | MT_SUBMENU, 0, "Band Scan       "S_RARROW, menu_toolkit_bands },
+  { MT_FORM | MT_CALLBACK, 0, "Harmonic Check  "S_RARROW, menu_toolkit_harm_cb },
   { MT_FORM | MT_CANCEL,  0, S_LARROW" Classic analyzer", NULL },
   { MT_FORM | MT_NONE,    0, NULL, NULL }  // sentinel
 };

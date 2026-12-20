@@ -11,8 +11,9 @@ Classic main menu (level 0)          MODE screen
   ... MODE, TOOLKIT  ───────┐          ... Calibration Output, tinySA Toolkit ──┐
                             v                                                   v
                  Toolkit home (level 1, full screen)
-                   tinySA Toolkit 0.2.0
+                   tinySA Toolkit 0.3.0
                    Band Scan  >
+                   Harmonic Check  >             -> Harmonic Check (below)
                    < Classic analyzer            -> classic main menu
                             |
                  Band Scan (receive only)
@@ -89,6 +90,126 @@ https://www.ecfr.gov/current/title-47/chapter-I/subchapter-D/part-95/subpart-E/s
 https://www.navcen.uscg.gov/us-vhf-channel-information , https://www.weather.gov/nwr ,
 https://www.faa.gov/documentlibrary/media/advisory_circular/ac90-50d.pdf (checked 2026-12-19).
 
+## Harmonic Check
+
+Measures the 2nd to 8th harmonic of a transmitter relative to its fundamental, in dBc. For
+transmitter testing on the bench: an unmodulated carrier into an attenuator, the attenuator into
+the tinySA. It is a measurement aid, not a compliance test: there are no pass/fail indications.
+
+### Screens and controls
+
+The results page takes the 400 pixels left of a side menu:
+
+```
++------------------------------------------+----------+
+| HARMONIC CHECK                       RUN |HARMONICS |
+| 146.5200 MHz            (large)          | HOLD     |  RUN while held, USE THIS to confirm,
+| Fundamental at input: -27.4 dBm          | FUND FREQ|  STOP FIND while searching
+| At the source: +12.6 dBm (EXT GAIN -40 dB)| AUTO FIND|
+| H   Frequency    Level (dBc)             | EXT GAIN |  -40.0dB
+| H2  293.041 MHz  -63.4 dBc  ======       | SPECTRUM |
+| H3  439.562 MHz  ~-78.2 dBc ==           | TOOLKIT  |
+| H4  586.083 MHz  N/D  (thr. -82 dBc)     | HOME     |
+| H6  879.124 MHz  needs ULTRA             | CLASSIC  |
+| RBW 3.0 kHz   bands +/-100 kHz   sweep 12| MENU     |
+| warning line, protection line            |          |
++------------------------------------------+----------+
+```
+
+1. **Entry** (Toolkit home > Harmonic Check) loads the defaults as Band Scan does and sets
+   EXTERNAL GAIN to 0 dB, so no earlier attenuator correction applies unseen.
+2. **Fundamental**, either:
+   - **FUND FREQ**: typed on the standard frequency keypad; the measurement starts at once.
+   - **AUTO FIND**: a wide sweep (1.5 - 800 MHz, 1.5 - 1350 MHz with ULTRA) takes the strongest
+     signal, a second sweep of +/-2 MHz around it fixes its frequency (to about 1 kHz). The
+     result is shown with its level and must be confirmed with **USE THIS** before anything is
+     measured; AUTO FIND searches again, FUND FREQ takes a typed frequency instead. Signals
+     below -60 dBm at the input are not taken. The first sweep of each step is not used (it may
+     have started before the settings changed).
+3. **Measurement**: as upstream's MEASURE > HARMONIC (below), one result per sweep.
+   **HOLD** freezes the sweep and the results (header shows HOLD), **RUN** continues.
+4. **EXT GAIN** opens the upstream EXTERNAL GAIN keypad. It is named as upstream names it, with
+   its sign: a 40 dB attenuator is -40 dB. The dBc values do not depend on it; the source level
+   does. Its value is always on the page.
+5. **SPECTRUM** closes the side menu and shows the normal spectrum, with upstream's harmonic
+   markers. A touch or a jog press opens the side menu, and with it the results page, again.
+   Touching the results page (outside the side menu) or moving the jog past the last button
+   also shows the spectrum, as everywhere in the upstream menus.
+6. **TOOLKIT HOME** and **CLASSIC MENU** leave Harmonic Check (a HOLD is ended). The analyzer
+   keeps the harmonic sweep, as Band Scan keeps the band.
+
+### Measurement
+
+It reuses upstream's MEASURE > HARMONIC (`M_IMD`, set up in `ui.c` `menu_measure_acb()`):
+
+- **Bands**: upstream's multi band sweep (`setting.bands[]`, `update_bands()`): band 0 is the
+  fundamental +/-100 kHz, band n-1 the n-th harmonic +/-100 kHz. Bands above the analyzer's
+  frequency limit are not swept and show "needs ULTRA" (ULTRA off) or "out of range".
+- **Markers**: marker 0 follows the strongest signal; after every sweep upstream moves delta
+  markers 1..7 to the peak nearest n times the fundamental (`sa_core.c`, `search_maximum()`),
+  and switches off those that find no peak at least 5 dB (`setting.noise`) above its
+  surroundings.
+- **Differences to upstream**: no averaging (upstream averages 4 sweeps): a carrier that is
+  switched off would fade out of an average over several sweeps, here it clears the results at
+  the next sweep. And the checks below.
+
+Checked every sweep:
+
+- **Fundamental**: marker 0 must be in band 0 (beyond point 10, where upstream starts its
+  harmonic search) and at least 20 dB above that band's noise floor. Otherwise the page shows
+  "FUNDAMENTAL NOT FOUND: no harmonic results", the harmonic rows lose their levels, and the
+  harmonic markers are switched off: no stale values. The first sweep after the setup is not
+  used ("Measuring ...").
+- **Centring**: the bands are centred on n times the set frequency. If the measured fundamental
+  is so far off that the 8th harmonic would be more than 25 kHz from its band centre (3.1 kHz at
+  the fundamental), the bands are set up again around the measured frequency.
+- **Noise floor** of each band: the median of its points (found by bisection, no buffer). A CW
+  harmonic covers only a few of the about 56 points of a band, so it does not move the median.
+- **Harmonic**: measured when upstream found its peak and it is at least 10 dB above the floor;
+  6 to 10 dB above the floor it is shown as approximate, with "~". Otherwise it is **N/D**
+  (not detected) with the estimated detection threshold, "thr.": the floor + 6 dB, relative to
+  the fundamental. That is the level a harmonic would have needed to be seen in this sweep; it is
+  an estimate, not a guaranteed upper limit of the harmonic.
+- A level measured in the analyzer's LO harmonic mode (above `config.harmonic_start`, if set
+  lower than the ULTRA limit) is marked "*": less sensitive and less accurate.
+
+### Input level warnings
+
+The page shows the measured fundamental at the input connector, and at the source when EXT GAIN
+is set. That is the fundamental only: other signals, and anything outside the measured bands,
+add to the total power at the input. Warnings, from the tinySA Ultra specification
+(+6 dBm absolute maximum at 0 dB attenuation, 0 dBm suggested maximum, below -25 dBm for best
+measurements), kept conservative:
+
+| Fundamental at the input | Warning |
+|---|---|
+| +6 dBm or more | red: above the absolute maximum |
+| 0 dBm or more | red: above the suggested maximum, add attenuation |
+| -10 dBm or more | red: near the suggested maximum, add attenuation |
+| -25 dBm or more | yellow: the analyzer may add its own harmonics |
+
+With a warning the page also says that the software cannot protect the input: it sees a level
+only after it has reached the input.
+
+### Limits
+
+- **The analyzer's own harmonics.** A strong input makes harmonics in the tinySA itself. The
+  specification gives no figure for them (70 dB spur free dynamic range at 30 kHz RBW, 1 dB
+  compression at -1 dBm); readings below roughly -60 to -70 dBc may come from the analyzer. Keep
+  the fundamental below -25 dBm at the input. (Planned: check this by changing the internal
+  attenuation by 10 dB; a real harmonic keeps its dBc value.)
+- **Unmodulated carrier.** With FM the n-th harmonic has n times the deviation and reads low in
+  the few kHz RBW.
+- **Frequency range.** Without ULTRA nothing above 800 MHz: 2 m gives H2 - H5, 70 cm none.
+  With ULTRA up to the analyzer limit (23 cm: H2 - H4).
+- **Accuracy.** dBc values depend on the analyzer's frequency response calibration over a wide
+  range (GHz for UHF), and the ULTRA path above 800 MHz is less accurate. Check against a
+  reference (IFR 1600) before relying on it.
+- **Fundamental within about +/-60 kHz** of the set frequency: further off it is outside
+  band 0 or too close to its edge, and the page says the fundamental is not found.
+- **Sweep time** about one second per result (8 bands of 200 kHz at a few kHz RBW); not measured
+  on the device yet.
+
 ## How it is built
 
 All Toolkit code is in `toolkit.c`, which `ui.c` `#include`s (as upstream does with
@@ -97,8 +218,9 @@ upstream files are small:
 
 | File | Change |
 |---|---|
-| `ui.c` | forward declarations of `menu_toolkit` and `menu_toolkit_acb`; a last row in `menu_mode` and `menu_top`; `#include "toolkit.c"` after `ui_mode_normal()`. All inside `#ifdef TOOLKIT_VERSION`, so the original tinySA (F072) build is unchanged |
-| `Makefile` | `TOOLKIT_VERSION = 0.2.0` |
+| `ui.c` | forward declarations of `menu_toolkit` and `menu_toolkit_acb`; a last row in `menu_mode` and `menu_top`; `#include "toolkit.c"` after `ui_mode_normal()`; `isFullScreenMode()` also true while the Harmonic Check results page is shown (so `draw_all()` and the sweep progress bar leave it alone). All inside `#ifdef TOOLKIT_VERSION`, so the original tinySA (F072) build is unchanged |
+| `main.c` | the sweep thread loop calls `toolkit_process(completed)` before `draw_all()`: the Harmonic Check analysis after each complete sweep, and drawing of the results page |
+| `Makefile` | `TOOLKIT_VERSION = 0.3.0` |
 
 The screens are ordinary upstream menus (`menuitem_t` tables in flash). `MT_FORM` rows are drawn
 as full width buttons, 32 pixels high, at most 10 rows on a screen including the title and BACK;
@@ -106,7 +228,37 @@ that is why the HF bands are split over two screens and the services have their 
 
 A new tool is added as a row in `menu_toolkit[]` with its own menu table or callback in
 `toolkit.c`. The home screen holds 8 tools besides the title and the BACK row; beyond that, tools
-go into group screens as the bands do.
+go into group screens as the bands do. Harmonic Check is inserted before "Classic analyzer" (the
+Toolkit's own menu, so no upstream `menu` command numbers move).
+
+Harmonic Check runs entirely in the sweep thread, like the rest of the UI: `toolkit_process()`
+is called by the thread's loop after `ui_process()`, so it never runs at the same time as a menu
+callback or a sweep and needs no locking. The results page is shown while its side menu is open
+(`ui_mode == UI_MENU` and the menu on top of the stack is `menu_toolkit_harm`); then
+`isFullScreenMode()` returns true and upstream draws nothing left of the menu. When the page is
+closed `toolkit_process()` requests a full redraw so the spectrum comes back. While the page is
+shown `draw_all()` returns early and leaves `REDRAW_AREA` set; `toolkit_process()` takes that as
+"redraw the page" (a keypad or message box was closed) and clears it.
+
+## Resources (0.3.0, against 0.2.0)
+
+Measured with a clean equivalent build (`make TOOLKIT_COMMIT=0000000`).
+
+| | 0.2.0 | 0.3.0 | Change |
+|---|---|---|---|
+| Firmware (`flash0`) | 214,716 B | 220,132 B | +5,416 B (25.0 KB still free) |
+| `.text` (code) | 161,428 B | 165,272 B | +3,844 B |
+| `.rodata` (menus, text) | 45,628 B | 47,204 B | +1,576 B |
+| `.bss` (RAM) | 30,376 B | 30,496 B | +120 B: the Harmonic Check state (`hc`) |
+| Free RAM (ChibiOS heap) | 5,144 B | 5,024 B | -120 B |
+| Compiler warnings | 8 | 8 | 0 |
+
+Stack (sweep thread, 1,224 B): the deepest new path is `Thread1` (48) -> `toolkit_process`
+(120, with the inlined analysis and page drawing) -> `hc_draw_row` (104) -> `plot_printf` (24)
+-> `chvprintf` (120) and its helpers, about 450 B. Upstream's own drawing path, `draw_all` (80)
+-> `draw_all_cells` (208) -> cell and marker text drawing, is deeper. The keypads run the same
+path as upstream's MEASURE keypads (`ui_mode_keypad`, then `reset_settings`). Check on the device
+with the console command `threads`.
 
 ## Resources (0.2.0, against 0.1.0)
 
