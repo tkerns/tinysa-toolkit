@@ -15,7 +15,8 @@ original spectrum analyzer functionality accessible.
   rows for now; a custom tile interface is decided after more testing on the device.
 - Milestone 4 (done 2026-12-19): Harmonic Check, toolkit 0.3.0, bench tested by Tom against the
   IFR 1600.
-- Milestone 5 (current): analyzer distortion check in Harmonic Check, toolkit 0.4.0.
+- Milestone 5 (current): analyzer distortion check in Harmonic Check and RF Calculator, toolkit
+  0.4.0 (one release, tested together).
 - `docs/roadmap.md` is the canonical feature checklist (Planned / Implemented / Bench-tested /
   Validated): update it with every milestone and every test Tom reports.
 - Feature work (later, each evaluated for feasibility first): repeater testing, harmonics,
@@ -112,6 +113,7 @@ a `.bin`/`.hex` byte-identical to the official `tinySA4_v1.4-354-gd17726a` relea
 - Toolkit 0.2.0 (Toolkit screens, Band Scan): 214,716 B flash (+2,184 B), 30.3 KB free, RAM unchanged.
 - Toolkit 0.3.0 (Harmonic Check): 220,132 B flash (+5,416 B), 25.0 KB free, .bss +120 B (heap 5,024 B).
 - Toolkit 0.4.0 (distortion check): 222,860 B flash (+2,728 B), 22.4 KB free, .bss +104 B (heap 4,920 B).
+  With RF Calculator: 224,224 B flash (+1,364 B), 21.0 KB free, .data +16 B (heap 4,904 B).
 Report the flash/RAM/stack delta of every change against this baseline.
 
 ## Upstream code facts worth knowing

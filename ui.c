@@ -1578,6 +1578,11 @@ enum {
 #ifdef __PULSE_CAL__
   KM_PULSE_PERIOD,
 #endif
+#ifdef TOOLKIT_VERSION
+  // RF Calculator (toolkit.c): set_numeric_value() has no case for these, so ENTER only stores
+  // the value in uistat and changes no setting
+  KM_TK_DBM, KM_TK_WATT, KM_TK_VOLT, KM_TK_LOSS,
+#endif
   KM_NONE // always at enum end
 };
 
@@ -1677,6 +1682,12 @@ static const struct {
 #endif
 #ifdef __PULSE_CAL__
 [KM_PULSE_PERIOD] = {keypads_time        , "PULSE\nPERIOD"},
+#endif
+#ifdef TOOLKIT_VERSION
+[KM_TK_DBM]       = {keypads_plusmin     , "LEVEL\ndBm"},
+[KM_TK_WATT]      = {keypads_plusmin_unit, "POWER\nWATT"},
+[KM_TK_VOLT]      = {keypads_plusmin_unit, "VOLT\nRMS"},
+[KM_TK_LOSS]      = {keypads_positive    , "LOSS\ndB"},
 #endif
 };
 

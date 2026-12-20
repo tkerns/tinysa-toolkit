@@ -14,6 +14,7 @@ Classic main menu (level 0)          MODE screen
                    tinySA Toolkit 0.4.0
                    Band Scan  >
                    Harmonic Check  >             -> Harmonic Check (below)
+                   RF Calculator   >             -> RF Calculator (below)
                    < Classic analyzer            -> classic main menu
                             |
                  Band Scan (receive only)
@@ -254,6 +255,41 @@ Limits: 10 dB more attenuation raises the noise floor 10 dB, so a harmonic needs
 over its floor to be compared; weaker ones come out inconclusive. Strong inputs that already use
 more than 25.5 dB of attenuation cannot be checked (add external attenuation).
 
+## RF Calculator
+
+A mathematical utility for power, voltage and attenuator arithmetic at 50 ohm. It reads and
+changes no analyzer setting: no frequency, level, attenuation or EXTERNAL GAIN, no RF output, no
+calibration. Its values live in RAM only and are lost at power off.
+
+```
+RF CALCULATOR (math only, 50 ohm)
+Power      0 dBm                     touch: enter dBm
+  = power  1mW                       touch: enter W (keys m, u)
+  = 50 ohm 223.6mV RMS               touch: enter V RMS (keys m, u)
+Source     +40.0 dBm (10W)           touch: enter dBm
+Atten loss 40.0 dB                   touch: enter dB, positive
+= Est. input +0.0 dBm                result (blue)
+Wanted input -30.0 dBm               touch: enter dBm
+= Atten needed 70.0 dB               result (blue)
+< BACK
+```
+
+- **Power converter** (first three rows): enter a power in dBm, W or V RMS; the other two follow.
+  P = 10^(dBm/10) mW, U = sqrt(P x 50 ohm), the formulas of upstream's unit conversions
+  (`plot.c`). Units are chosen automatically with upstream's SI formatting: W, mW, uW (drawn as
+  micro), kW, and the same for V.
+- **Attenuator arithmetic**: estimated analyzer input = source - attenuator loss; attenuation
+  needed = source - wanted input ("none" when the source is already at or below it).
+- **Loss is positive**: a 40 dB attenuator is entered as 40. The analyzer's EXTERNAL GAIN for the
+  same attenuator is -40 (signed gain); the calculator does not set it.
+- Touching a result shows "Calculated estimate, not a guarantee of input safety or attenuator
+  rating": the estimate ignores cable loss, attenuator tolerance and the attenuator's own power
+  rating, which has to be checked separately (10 W into a 40 dB attenuator needs a 10 W rated one).
+- Entries outside -200 .. +200 (and powers or voltages of 0 or less) are ignored.
+- The keypads use four new keypad modes (`KM_TK_DBM`, `KM_TK_WATT`, `KM_TK_VOLT`, `KM_TK_LOSS`,
+  added at the end of upstream's list in `ui.c`). Upstream's `set_numeric_value()` has no case for
+  them, so ENTER only stores the number.
+
 ## How it is built
 
 All Toolkit code is in `toolkit.c`, which `ui.c` `#include`s (as upstream does with
@@ -284,7 +320,12 @@ closed `toolkit_process()` requests a full redraw so the spectrum comes back. Wh
 shown `draw_all()` returns early and leaves `REDRAW_AREA` set; `toolkit_process()` takes that as
 "redraw the page" (a keypad or message box was closed) and clears it.
 
-## Resources (0.4.0, against 0.3.0)
+## Resources (0.4.0 with RF Calculator)
+
+RF Calculator, against the committed distortion check (eee92cb): flash +1,364 B (224,224 B in all, 21.0 KB still free), RAM +16 B
+(`rc`, the calculator values, in `.data`), stack 40 B for its menu callback, no new warnings.
+
+## Resources (0.4.0 distortion check, against 0.3.0)
 
 Clean equivalent build (`make TOOLKIT_COMMIT=0000000`).
 

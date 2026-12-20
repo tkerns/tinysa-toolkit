@@ -1139,6 +1139,101 @@ static const menuitem_t menu_toolkit_harm[] = {
   { MT_NONE,         0, NULL, NULL }  // sentinel
 };
 
+// ==============================================================================================
+// RF Calculator: power, voltage and attenuator arithmetic, 50 ohm. A mathematical utility only:
+// it reads and changes no analyzer setting, no RF output, no calibration. Its keypads use their
+// own keypad modes (KM_TK_*, ui.c), for which upstream's set_numeric_value() does nothing.
+//
+// The attenuation here is a positive loss in dB (a 40 dB attenuator is 40), unlike the signed
+// EXTERNAL GAIN of the analyzer (-40 for the same attenuator).
+
+static struct {
+  float dbm;                              // power converter: the power, in dBm
+  float source;                           // dBm, transmitter output
+  float loss;                             // dB, external attenuation (positive)
+  float target;                           // dBm, wanted level at the analyzer input
+} rc = { 0.0f, 40.0f, 40.0f, -30.0f };
+
+enum { RC_DBM, RC_WATT, RC_VOLT, RC_SOURCE, RC_LOSS, RC_INPUT, RC_TARGET, RC_NEEDED };
+
+// The same formulas as upstream's unit conversions (plot.c value() and to_dBm()), written out
+// because those work on the analyzer's display unit setting. P = U^2 / R with R = 50 ohm.
+#define RC_LN10_10   (2.302585093f / 10.0f)  // ln(10)/10: 10^(x/10) = exp(x * ln(10)/10)
+
+static float rc_watt(float dbm)  { return expf(dbm * RC_LN10_10) / 1000.0f; }
+static float rc_volt(float dbm)  { return sqrtf(rc_watt(dbm) * 50.0f); }
+static float rc_dbm_from_watt(float w) { return logf(w * 1000.0f) / RC_LN10_10; }
+static float rc_dbm_from_volt(float v) { return rc_dbm_from_watt(v * v / 50.0f); }
+
+static UI_FUNCTION_ADV_CALLBACK(menu_rc_acb)
+{
+  (void)item;
+  if (b) {
+    // %F prints with an SI prefix (upstream's chprintf.c): 2.5mW, 900uV (u drawn as micro).
+    const float input = rc.source - rc.loss;
+    const float needed = rc.source - rc.target;
+    switch (data) {
+    case RC_DBM:    plot_printf(b->text, sizeof b->text, "Power      %.2f dBm", rc.dbm); break;
+    case RC_WATT:   plot_printf(b->text, sizeof b->text, "  = power  %.4FW", rc_watt(rc.dbm)); break;
+    case RC_VOLT:   plot_printf(b->text, sizeof b->text, "  = 50 ohm %.4FV RMS", rc_volt(rc.dbm)); break;
+    case RC_SOURCE: plot_printf(b->text, sizeof b->text, "Source     %+.1f dBm (%.3FW)", rc.source, rc_watt(rc.source)); break;
+    case RC_LOSS:   plot_printf(b->text, sizeof b->text, "Atten loss %.1f dB", rc.loss); break;
+    case RC_INPUT:  plot_printf(b->text, sizeof b->text, "= Est. input %+.1f dBm", input); break;
+    case RC_TARGET: plot_printf(b->text, sizeof b->text, "Wanted input %+.1f dBm", rc.target); break;
+    default:
+      if (needed > 0)
+        plot_printf(b->text, sizeof b->text, "= Atten needed %.1f dB", needed);
+      else
+        plot_printf(b->text, sizeof b->text, "= Atten needed none");
+      break;
+    }
+    if (data == RC_INPUT || data == RC_NEEDED)
+      b->fg = LCD_BRIGHT_COLOR_BLUE;      // results: calculated, touch shows what they are not
+    return;
+  }
+  if (data == RC_INPUT || data == RC_NEEDED) {
+    drawMessageBox("Calculated estimate, not a guarantee",   // box text: 274 px at most
+                   "of input safety or attenuator rating", 3000);
+    draw_menu();
+    return;
+  }
+  static const uint8_t mode[] = { KM_TK_DBM, KM_TK_WATT, KM_TK_VOLT, KM_TK_DBM, KM_TK_LOSS, 0, KM_TK_DBM };
+  static const char * const help[] = { "Power in dBm", "Power: W, m, u", "RMS voltage: V, m, u",
+                                       "Source level dBm", "Attenuator loss dB", NULL, "Wanted input dBm" };
+  // The keypad is modal. ENTER stores the number in uistat.value; a NaN placed there before
+  // tells a cancelled keypad (NaN is the only value not equal to itself).
+  uistat.value = NAN;
+  kp_help_text = (char *)help[data];
+  ui_mode_keypad(mode[data]);
+  const float v = uistat.value;
+  if (v == v && v > -200.0f && v < 200.0f) {   // entered, and in a range the formulas handle
+    switch (data) {
+    case RC_DBM:    rc.dbm = v; break;
+    case RC_WATT:   if (v > 0) rc.dbm = rc_dbm_from_watt(v); break;
+    case RC_VOLT:   if (v > 0) rc.dbm = rc_dbm_from_volt(v); break;
+    case RC_SOURCE: rc.source = v; break;
+    case RC_LOSS:   if (v >= 0) rc.loss = v; break;
+    case RC_TARGET: rc.target = v; break;
+    }
+  }
+  draw_menu();                            // the keypad drew the form before the new values
+}
+
+#define RC_ROW(d)  { MT_FORM | MT_ADV_CALLBACK, d, MT_CUSTOM_LABEL, menu_rc_acb }
+
+static const menuitem_t menu_toolkit_calc[] = {
+  { MT_FORM | MT_TITLE, 0, "RF CALCULATOR (math only, 50 ohm)", NULL },
+  RC_ROW(RC_DBM),
+  RC_ROW(RC_WATT),
+  RC_ROW(RC_VOLT),
+  RC_ROW(RC_SOURCE),
+  RC_ROW(RC_LOSS),
+  RC_ROW(RC_INPUT),
+  RC_ROW(RC_TARGET),
+  RC_ROW(RC_NEEDED),
+  { MT_FORM | MT_NONE, 0, NULL, menu_back }
+};
+
 // ---- Menus -----------------------------------------------------------------------------------
 // Form screens hold at most 10 rows (LCD_HEIGHT/10 = 32 pixels each), the title and BACK included.
 
@@ -1193,6 +1288,7 @@ static const menuitem_t menu_toolkit[] = {
   { MT_FORM | MT_TITLE,   0, "tinySA Toolkit " TOOLKIT_VERSION, NULL },
   { MT_FORM | MT_SUBMENU, 0, "Band Scan       "S_RARROW, menu_toolkit_bands },
   { MT_FORM | MT_CALLBACK, 0, "Harmonic Check  "S_RARROW, menu_toolkit_harm_cb },
+  { MT_FORM | MT_SUBMENU, 0, "RF Calculator   "S_RARROW, menu_toolkit_calc },
   { MT_FORM | MT_CANCEL,  0, S_LARROW" Classic analyzer", NULL },
   { MT_FORM | MT_NONE,    0, NULL, NULL }  // sentinel
 };
