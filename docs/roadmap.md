@@ -19,8 +19,8 @@ Status levels, each one includes the ones before it:
 | Toolkit home screen and navigation | 0.2.0 | Bench-tested | open: generator -> Toolkit output off, `menu` numbers, row usability with gloves |
 | Band Scan (amateur bands and services, receive only) | 0.2.0 | Bench-tested | open: EXT GAIN cleared, 23 cm with ULTRA on and off |
 | Harmonic Check | 0.3.0 | Bench-tested | IFR 1600 146.520 MHz -30 dBm: read 146.5199 MHz, -30.3 dBm; -10 dB step followed; dBc stable with external attenuator changes. Open: dBc against known harmonics, UHF and ULTRA range, fundamental switched off, `threads` |
-| Analyzer distortion check (in Harmonic Check) | 0.4.0 | Implemented | milestone 5; to bench-test: attenuation restored (auto and manual), USB change cancels and keeps it, CANCEL, a known external harmonic stays stable, an overdriven input shows SUSPECT |
-| RF Calculator (dBm, W, V RMS at 50 ohm; attenuator arithmetic) | 0.4.0 | Implemented | math only, changes no setting; to bench-test: conversions against known values (0 dBm = 1 mW = 223.6 mV), unit switching, m/u keys, a cancelled keypad changes nothing, analyzer settings unchanged after use |
+| Analyzer distortion check (in Harmonic Check) | 0.4.0 | Bench-tested | IFR 1600 at 146.520 MHz, -30 dBm: fundamental 146.5199 MHz, -30.3 dBm; +10 dB internal step (6 to 16 dB), restore reported; H2 -28.3 dBc (+0.0 dB), H3 -44.4 dBc (+0.7 dB), H5 -55.6 dBc (+1.0 dB) stable; H4 inconclusive. CANCEL returned to live measurements. Open: independent verification of auto/manual restore, USB override, suspected-distortion case using a suitable controlled test |
+| RF Calculator (dBm, W, V RMS at 50 ohm; attenuator arithmetic) | 0.4.0 | Bench-tested | Tom confirmed power, voltage and attenuation calculations: 0, +30, +50 and -60 dBm, reverse entry of 5 W, source +36.99 dBm with 40 or 70 dB loss and -30 dBm target. Open: keypad cancel, separate regression check of analyzer settings, unit entry/display edge cases |
 | Repeater tools | | Planned | |
 | RF power with external attenuation | | Planned | |
 | Attenuator profiles | | Planned | named EXT GAIN values; persistent settings format to be discussed first |
@@ -33,3 +33,7 @@ Status levels, each one includes the ones before it:
 | Adjacent channel power | | Planned | upstream MEASURE > CHANNEL POWER |
 | Simplified RF generator | | Planned | |
 | Better touch navigation (tile interface) | | Planned | decided after more use of the form rows |
+
+## Bench-test record: 0.4.0 (2026-12-20)
+
+Firmware commit: `584f09c677b2d8359ed3ec2fa38261ae4b421b71`. Both milestone 5 features passed functional bench tests. The distortion classifications are conditional evidence, not proof of harmonic origin or a calibration of the analyzer. No RF measurement is promoted to Validated by these tests. Flash budget reported for the clean-equivalent build: 224,224 B used, approximately 21.0 KB available.
