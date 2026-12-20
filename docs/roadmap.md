@@ -23,7 +23,7 @@ Status levels, each one includes the ones before it:
 | RF Calculator (dBm, W, V RMS at 50 ohm; attenuator arithmetic) | 0.4.0 | Bench-tested | Tom confirmed power, voltage and attenuation calculations: 0, +30, +50 and -60 dBm, reverse entry of 5 W, source +36.99 dBm with 40 or 70 dB loss and -30 dBm target. Open: keypad cancel, separate regression check of analyzer settings, unit entry/display edge cases |
 | Repeater tools | | Planned | |
 | RF power with external attenuation | | Planned | |
-| Attenuator profiles | | Planned | named EXT GAIN values; persistent settings format to be discussed first |
+| Attenuator Profiles (8 named losses, picked with EXT GAIN) | 0.5.0 | Implemented | own flash page 0x0803F800, explicit SAVE with read back; to bench-test: save, power cycle, profiles back; name shown and cleared on another EXT GAIN (keypad, USB `ext_gain`); cancel on name and loss keypads; Harmonic Check / Spectral Purity levels with a profile. Next milestone: profiles survive a firmware update. Not tested: `clearconfig` (it would erase the calibration). Deferred: power rating and warnings, SD import/export |
 | Spectral Purity (close-in, 200 kHz / 2 MHz / 20 MHz) | 0.5.0 | Implemented | 6 strongest peaks in dBc with offsets, carrier lock, bounded skirt exclusion; to bench-test: a known sideband or spur (IFR 1600 modulation off, a second generator), carrier off and back, a second signal near the carrier does not take over, clamped range near 1 MHz, the three spans, HOLD/RUN, EXT GAIN |
 | FM deviation | | Planned | upstream MEASURE > FM |
 | CTCSS frequency and deviation | | Planned | |

@@ -263,6 +263,100 @@ static struct {
   freq_t   start, stop;                   // the sweep as set up
 } sp = { .span = 1 };
 
+// ---- Attenuator profiles: storage --------------------------------------------------------------
+// Eight named attenuators (name and loss), kept in the last 2 KB flash page, 0x0803F800. Upstream
+// does not use that page (STM32F303xC.ld: flash7 = 0x0803C000, 16 KB; nanovna.h: config 4 KB, then
+// 5 presets of 2 KB end at 0x0803F800), clearconfig erases only upstream's 14 KB, and the SD card
+// update never writes at or above 0x0803C000. A full chip erase does destroy it.
+// Flash reads like memory, so the page is read in place. Writing it means: unlock, erase the whole
+// 2 KB page (about 20-40 ms, the CPU waits), program 16 bit words. That happens only on SAVE,
+// never at startup, and the result is read back and compared.
+// Not assumed for later upstream versions: the #if checks below stop the build if upstream's save
+// area ever reaches this page; magic, version, size and checksum make a page written by anything
+// else read as "no profiles".
+#define TKP_COUNT     8
+#define TKP_NAME_LEN  12                  // 11 characters and the terminating 0
+#define TKP_ADDR      0x0803F800U
+#define TKP_MAGIC     0x31504B54U         // "TKP1"
+#if (TKP_ADDR % FLASH_PAGESIZE) != 0
+#error "Attenuator profile page is not on a flash page boundary"
+#endif
+#if TKP_ADDR < SAVE_CONFIG_ADDR + SAVE_CONFIG_AREA_SIZE
+#error "Attenuator profile page overlaps upstream's config / preset save area"
+#endif
+#if TKP_ADDR + FLASH_PAGESIZE > FLASH_END
+#error "Attenuator profile page is past the end of flash"
+#endif
+
+typedef struct {
+  char  name[TKP_NAME_LEN];               // empty: unused slot
+  float loss;                             // dB, positive: EXT GAIN = -loss
+} tkp_profile_t;
+
+typedef struct {
+  uint32_t      magic;
+  uint16_t      version;
+  uint16_t      size;                     // sizeof(tkp_page_t)
+  tkp_profile_t p[TKP_COUNT];
+  uint32_t      checksum;                 // upstream's checksum() of everything before it
+} tkp_page_t;
+typedef char tkp_assert_size[sizeof(tkp_page_t) <= FLASH_PAGESIZE && sizeof(tkp_page_t) % 4 == 0 ? 1 : -1];
+
+// flash.c (upstream): not declared in nanovna.h
+int  flash_erase_page(uint32_t page_address);
+void flash_program_half_word(uint32_t address, uint16_t data);
+void flash_unlock(void);
+
+static tkp_page_t tkp;                    // RAM copy: edited here, written to flash only by SAVE
+static bool   tkp_dirty;                  // edits not saved yet
+static int8_t tkp_active = -1;            // profile applied as EXT GAIN, -1: none
+static float  tkp_active_gain;            // the EXT GAIN it set
+
+static bool tkp_valid(const tkp_page_t *p)
+{
+  return p->magic == TKP_MAGIC && p->version == 1 && p->size == sizeof(tkp_page_t)
+      && checksum(p, offsetof(tkp_page_t, checksum)) == p->checksum;
+}
+
+static void tkp_load(void)                // read only; unsaved edits are kept
+{
+  if (tkp_dirty)
+    return;
+  const tkp_page_t *f = (const tkp_page_t *)TKP_ADDR;
+  if (tkp_valid(f))
+    memcpy(&tkp, f, sizeof tkp);
+  else
+    memset(&tkp, 0, sizeof tkp);          // empty, erased or foreign page: no profiles
+  for (int k = 0; k < TKP_COUNT; k++)
+    tkp.p[k].name[TKP_NAME_LEN - 1] = 0;
+}
+
+static bool tkp_save(void)
+{
+  tkp.magic = TKP_MAGIC;
+  tkp.version = 1;
+  tkp.size = sizeof tkp;
+  tkp.checksum = checksum(&tkp, offsetof(tkp_page_t, checksum));
+  const uint16_t *src = (const uint16_t *)&tkp;
+  flash_unlock();
+  flash_erase_page(TKP_ADDR);             // the one page, a constant address
+  for (uint32_t i = 0; i < sizeof tkp / 2; i++)
+    flash_program_half_word(TKP_ADDR + 2 * i, src[i]);
+  const bool ok = memcmp((const void *)TKP_ADDR, &tkp, sizeof tkp) == 0;   // read back
+  if (ok)
+    tkp_dirty = false;
+  return ok;
+}
+
+// Name of the profile behind the present EXT GAIN, or NULL. Any other EXT GAIN (typed, LEVEL menu,
+// USB) clears it for good: the name is only shown while the gain is the one the profile set.
+static const char *tkp_identity(void)
+{
+  if (tkp_active >= 0 && setting.external_gain != tkp_active_gain)
+    tkp_active = -1;
+  return tkp_active >= 0 ? tkp.p[tkp_active].name : NULL;
+}
+
 // ---- Distortion check -----------------------------------------------------------------------
 // A strong input makes harmonics in the analyzer itself. Those depend on the level at its mixer,
 // harmonics of the transmitter do not: with 10 dB more input attenuation an analyzer-made 2nd
@@ -339,6 +433,7 @@ static void dc_stop(const char *note)
 }
 
 static const menuitem_t menu_toolkit_harm[];
+static const menuitem_t menu_tkp_pick[];
 
 // The results page is drawn by this code instead of the spectrum: isFullScreenMode() (ui.c) asks
 // this, so draw_all() and the sweep progress bar leave the screen alone. It is shown while the
@@ -896,9 +991,10 @@ static void hc_draw_levels(float input, bool known)
   if (known) {
     plot_printf(buf, sizeof buf, "Fundamental at input: %.1f dBm", input);
     hc_text(8, HC_LINE_A_Y, LCD_FG_COLOR, buf);
+    const char *name = tkp_identity();
     if (setting.external_gain != 0.0f)
-      plot_printf(buf, sizeof buf, "At the source: %.1f dBm  (EXT GAIN %+.1f dB)",
-                  input - setting.external_gain, setting.external_gain);
+      plot_printf(buf, sizeof buf, "At the source: %.1f dBm  (%s %+.1f dB)",
+                  input - setting.external_gain, name ? name : "EXT GAIN", setting.external_gain);
     else
       plot_printf(buf, sizeof buf, "EXT GAIN 0 dB: no attenuator correction");
   } else {
@@ -1350,10 +1446,8 @@ static UI_FUNCTION_ADV_CALLBACK(menu_hc_gain_acb)
     dc_stop(NULL);
     hc.sweeps = 0;
   }
-  kp_help_text = "40 dB attenuator: -40";
-  ui_mode_keypad(KM_EXT_GAIN);            // as LEVEL > EXTERNAL GAIN
-  ui_mode_menu();
-  hc.full = true;
+  tkp_load();
+  menu_push_submenu(menu_tkp_pick);       // a saved profile, or type a value
 }
 
 static UI_FUNCTION_CALLBACK(menu_hc_spectrum_cb)
@@ -1487,6 +1581,165 @@ static const menuitem_t menu_toolkit_calc[] = {
   { MT_FORM | MT_NONE, 0, NULL, menu_back }
 };
 
+// ==============================================================================================
+// Attenuator profiles: screens. Toolkit home > Attenuator Profiles lists the 8 slots; a slot opens
+// its edit screen (name, loss, delete, save). EXT GAIN in Harmonic Check / Spectral Purity picks
+// one (menu_tkp_pick). The loss is positive here; it is applied as EXT GAIN = -loss.
+
+static uint8_t tkp_edit;                  // slot on the edit screen
+static const menuitem_t menu_tkp_edit[];
+static const menuitem_t menu_tkp_list[];
+
+static void tkp_row(ui_button_t *b, int k, bool gain)
+{
+  const tkp_profile_t *p = &tkp.p[k];
+  if (p->name[0])
+    plot_printf(b->text, sizeof b->text, gain ? "%d  %s   EXT GAIN %+.1f dB" : "%d  %s   loss %.1f dB",
+                k + 1, p->name, gain ? -p->loss : p->loss);
+  else {
+    plot_printf(b->text, sizeof b->text, "%d  (empty)", k + 1);
+    b->fg = LCD_DARK_GREY;
+  }
+}
+
+static UI_FUNCTION_ADV_CALLBACK(menu_tkp_list_acb)
+{
+  (void)item;
+  if (b) {
+    tkp_row(b, data, false);
+    return;
+  }
+  tkp_edit = data;
+  menu_push_submenu(menu_tkp_edit);
+}
+
+static UI_FUNCTION_ADV_CALLBACK(menu_tkp_title_acb)
+{
+  (void)item;
+  (void)data;
+  if (b)
+    plot_printf(b->text, sizeof b->text, tkp_dirty ? "ATTENUATOR PROFILES (not saved)" : "ATTENUATOR PROFILES");
+}
+
+enum { TKP_E_TITLE, TKP_E_NAME, TKP_E_LOSS, TKP_E_DELETE, TKP_E_SAVE };
+
+static UI_FUNCTION_ADV_CALLBACK(menu_tkp_edit_acb)
+{
+  (void)item;
+  tkp_profile_t *p = &tkp.p[tkp_edit];
+  if (b) {
+    switch (data) {
+    case TKP_E_TITLE:  plot_printf(b->text, sizeof b->text, "PROFILE %d", tkp_edit + 1); break;
+    case TKP_E_NAME:   plot_printf(b->text, sizeof b->text, "Name   %s", p->name[0] ? p->name : "(set a name)"); break;
+    case TKP_E_LOSS:   plot_printf(b->text, sizeof b->text, "Loss   %.1f dB  (EXT GAIN %+.1f dB)", p->loss, -p->loss); break;
+    case TKP_E_DELETE: plot_printf(b->text, sizeof b->text, "Delete this profile"); break;
+    default:
+      plot_printf(b->text, sizeof b->text, tkp_dirty ? "SAVE all profiles (not saved)" : "Save all profiles");
+      if (tkp_dirty) b->fg = LCD_BRIGHT_COLOR_BLUE;
+      break;
+    }
+    return;
+  }
+  switch (data) {
+  case TKP_E_NAME:
+    // Text keypad, starting from the present name. It returns with kp_buf empty when cancelled
+    // (ENTER or backspace on an empty input), so a non-empty kp_buf is the new name.
+    ui_preset_keypad_text(p->name, strlen(p->name));
+    kp_help_text = "Profile name";
+    ui_mode_keypad(KM_TK_NAME);
+    if (kp_buf[0]) {
+      plot_printf(p->name, TKP_NAME_LEN, "%s", kp_buf);
+      tkp_dirty = true;
+    }
+    break;
+  case TKP_E_LOSS:
+    uistat.value = NAN;                   // stays NaN when the keypad is cancelled
+    kp_help_text = "Attenuator loss, dB (positive)";
+    ui_mode_keypad(KM_TK_LOSS);
+    if (uistat.value >= 0.0f && uistat.value <= 100.0f) {   // NaN fails both
+      p->loss = uistat.value;
+      tkp_dirty = true;
+    }
+    break;
+  case TKP_E_DELETE:
+    memset(p, 0, sizeof *p);
+    tkp_dirty = true;
+    break;
+  case TKP_E_SAVE:
+    if (tkp_save())
+      drawMessageBox("Profiles saved", "Written and read back OK", 1500);
+    else
+      drawMessageBox("SAVE FAILED", "Read back differs: not saved", 4000);
+    break;
+  }
+  if (data != TKP_E_SAVE && tkp_active == tkp_edit)
+    tkp_active = -1;                      // the applied profile was changed
+  ui_mode_menu();                         // keypads and message boxes draw over the form
+}
+
+static UI_FUNCTION_CALLBACK(menu_tkp_open_cb)
+{
+  (void)item;
+  (void)data;
+  tkp_load();
+  menu_push_submenu(menu_tkp_list);
+}
+
+static UI_FUNCTION_ADV_CALLBACK(menu_tkp_pick_acb)
+{
+  (void)item;
+  if (b) {
+    tkp_row(b, data, true);
+    return;
+  }
+  if (!tkp.p[data].name[0])
+    return;
+  set_external_gain(-tkp.p[data].loss);
+  tkp_active = data;
+  tkp_active_gain = setting.external_gain;
+  menu_move_back(false);
+  hc.full = true;
+}
+
+static UI_FUNCTION_CALLBACK(menu_tkp_type_cb)
+{
+  (void)item;
+  (void)data;
+  menu_move_back(false);
+  kp_help_text = "40 dB attenuator: -40";
+  ui_mode_keypad(KM_EXT_GAIN);            // as LEVEL > EXT GAIN
+  ui_mode_menu();
+  hc.full = true;
+}
+
+#define TKP_LIST(k)  { MT_FORM | MT_ADV_CALLBACK, k, MT_CUSTOM_LABEL, menu_tkp_list_acb }
+#define TKP_PICK(k)  { MT_FORM | MT_ADV_CALLBACK, k, MT_CUSTOM_LABEL, menu_tkp_pick_acb }
+#define TKP_EDIT(d)  { MT_FORM | MT_ADV_CALLBACK, d, MT_CUSTOM_LABEL, menu_tkp_edit_acb }
+
+static const menuitem_t menu_tkp_edit[] = {
+  { MT_FORM | MT_TITLE, TKP_E_TITLE, MT_CUSTOM_LABEL, menu_tkp_edit_acb },
+  TKP_EDIT(TKP_E_NAME), TKP_EDIT(TKP_E_LOSS), TKP_EDIT(TKP_E_DELETE), TKP_EDIT(TKP_E_SAVE),
+  { MT_FORM | MT_CANCEL, 0, S_LARROW" BACK", NULL },
+  { MT_FORM | MT_NONE, 0, NULL, NULL }
+};
+
+static const menuitem_t menu_tkp_list[] = {
+  { MT_FORM | MT_TITLE, 0, MT_CUSTOM_LABEL, menu_tkp_title_acb },
+  TKP_LIST(0), TKP_LIST(1), TKP_LIST(2), TKP_LIST(3),
+  TKP_LIST(4), TKP_LIST(5), TKP_LIST(6), TKP_LIST(7),
+  { MT_FORM | MT_CANCEL, 0, S_LARROW" BACK", NULL },
+  { MT_FORM | MT_NONE, 0, NULL, NULL }
+};
+
+// EXT GAIN choice (10 rows: no room for a title)
+static const menuitem_t menu_tkp_pick[] = {
+  TKP_PICK(0), TKP_PICK(1), TKP_PICK(2), TKP_PICK(3),
+  TKP_PICK(4), TKP_PICK(5), TKP_PICK(6), TKP_PICK(7),
+  { MT_FORM | MT_CALLBACK, 0, "Type an EXT GAIN value", menu_tkp_type_cb },
+  { MT_FORM | MT_CANCEL, 0, S_LARROW" BACK", NULL },
+  { MT_FORM | MT_NONE, 0, NULL, NULL }
+};
+
 // ---- Menus -----------------------------------------------------------------------------------
 // Form screens hold at most 10 rows (LCD_HEIGHT/10 = 32 pixels each), the title and BACK included.
 
@@ -1543,6 +1796,7 @@ static const menuitem_t menu_toolkit[] = {
   { MT_FORM | MT_CALLBACK, 0, "Harmonic Check  "S_RARROW, menu_toolkit_harm_cb },
   { MT_FORM | MT_CALLBACK, 1, "Spectral Purity "S_RARROW, menu_toolkit_harm_cb },
   { MT_FORM | MT_SUBMENU, 0, "RF Calculator   "S_RARROW, menu_toolkit_calc },
+  { MT_FORM | MT_CALLBACK, 0, "Attenuator Profiles "S_RARROW, menu_tkp_open_cb },
   { MT_FORM | MT_CANCEL,  0, S_LARROW" Classic analyzer", NULL },
   { MT_FORM | MT_NONE,    0, NULL, NULL }  // sentinel
 };

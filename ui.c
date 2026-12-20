@@ -1581,7 +1581,7 @@ enum {
 #ifdef TOOLKIT_VERSION
   // RF Calculator (toolkit.c): set_numeric_value() has no case for these, so ENTER only stores
   // the value in uistat and changes no setting
-  KM_TK_DBM, KM_TK_WATT, KM_TK_VOLT, KM_TK_LOSS,
+  KM_TK_DBM, KM_TK_WATT, KM_TK_VOLT, KM_TK_LOSS, KM_TK_NAME,
 #endif
   KM_NONE // always at enum end
 };
@@ -1688,6 +1688,7 @@ static const struct {
 [KM_TK_WATT]      = {keypads_plusmin_unit, "POWER\nWATT"},
 [KM_TK_VOLT]      = {keypads_plusmin_unit, "VOLT\nRMS"},
 [KM_TK_LOSS]      = {keypads_positive    , "LOSS\ndB"},
+[KM_TK_NAME]      = {keypads_text        , "NAME"},
 #endif
 };
 

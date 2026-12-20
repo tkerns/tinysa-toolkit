@@ -16,6 +16,7 @@ Classic main menu (level 0)          MODE screen
                    Harmonic Check  >             -> Harmonic Check (below)
                    Spectral Purity >             -> Spectral Purity (below)
                    RF Calculator   >             -> RF Calculator (below)
+                   Attenuator Profiles >         -> Attenuator Profiles (below)
                    < Classic analyzer            -> classic main menu
                             |
                  Band Scan (receive only)
@@ -350,6 +351,51 @@ Wanted input -30.0 dBm               touch: enter dBm
   added at the end of upstream's list in `ui.c`). Upstream's `set_numeric_value()` has no case for
   them, so ENTER only stores the number.
 
+## Attenuator Profiles
+
+Eight named attenuators (name up to 11 characters, loss in dB), saved in flash, picked with
+EXT GAIN on the Harmonic Check and Spectral Purity pages.
+
+- **Toolkit home > Attenuator Profiles** lists the 8 slots ("1  Bird 40dB   loss 40.0 dB" or
+  "(empty)"). A slot opens its edit screen: **Name** (text keypad), **Loss** (positive dB, 0-100),
+  **Delete this profile**, **Save all profiles**, BACK. Edits stay in RAM ("not saved" in the
+  title) until SAVE; they survive leaving the screen, not a power cycle.
+- **EXT GAIN** on the Harmonic Check / Spectral Purity pages opens a list of the profiles
+  ("Bird 40dB   EXT GAIN -40.0 dB"), "Type an EXT GAIN value" (the keypad as before) and BACK.
+  Picking a profile sets EXTERNAL GAIN = -loss; the level line then shows its name:
+  "At the source: +12.6 dBm  (Bird 40dB -40.0 dB)".
+- **The name is shown only while the gain is the one the profile set.** Any other EXTERNAL GAIN
+  (typed, LEVEL menu, USB `ext_gain`, entering a Toolkit page, which clears it) removes the name
+  for good, and so does editing or deleting that profile. The numeric gain is always shown.
+- Loss is positive here; EXTERNAL GAIN is signed (a 40 dB attenuator is EXT GAIN -40).
+- No power rating and no automatic warnings: deferred.
+
+### Storage
+
+- **Where:** the last 2 KB flash page, `0x0803F800`-`0x0803FFFF`. Checked against the linker
+  script (`STM32F303xC.ld`: application `flash0` 0x08000000 + 240 KB, `flash7` 0x0803C000 +
+  16 KB, where only the empty NOLOAD `.calsave` section is placed) and upstream's save area
+  (`nanovna.h`: config 4 KB at 0x0803C000, 5 presets of 2 KB from 0x0803D000, ending at
+  0x0803F800). Nothing in upstream reads or writes the page today.
+- **Upstream operations:** `clearconfig` / clear all erases only upstream's 14 KB, the SD card
+  firmware update never writes at or above 0x0803C000. A DFU update with tinySA-App writes the
+  image pages; that profiles survive it is to be tested with the next milestone's update.
+  `clearconfig` is not tested on the device: it erases the calibration.
+- **A full chip erase (mass erase), for example with an ST-Link or a DFU tool set to erase
+  everything, destroys the profiles** (as it destroys the calibration).
+- **Format:** magic "TKP1", version 1, size, the 8 profiles (16 B each), upstream's `checksum()`;
+  140 B in all. A page that fails any of these (erased, never written, written by something else)
+  reads as "no profiles"; nothing is ever written because of that.
+- **Writing:** only on **Save all profiles**, never at startup or automatically: unlock, erase that
+  one page (a constant address), program 70 16-bit words, then read it back and compare.
+  "Profiles saved / Written and read back OK", or "SAVE FAILED / Read back differs: not saved"
+  (the edits stay in RAM).
+- **Later upstream versions are not assumed compatible:** the build stops (`#error`) if
+  upstream's save area grows into this page, if it is not page aligned or past the end of flash.
+  Check this page against `nanovna.h` and the linker script with every upstream merge.
+- First SAVE erases whatever the page held before; on this device that is unknown (it is not
+  read from Tom's backups).
+
 ## How it is built
 
 All Toolkit code is in `toolkit.c`, which `ui.c` `#include`s (as upstream does with
@@ -380,7 +426,14 @@ closed `toolkit_process()` requests a full redraw so the spectrum comes back. Wh
 shown `draw_all()` returns early and leaves `REDRAW_AREA` set; `toolkit_process()` takes that as
 "redraw the page" (a keypad or message box was closed) and clears it.
 
-## Resources (0.5.0, against 0.4.0)
+## Resources (0.5.0 with Attenuator Profiles)
+
+Attenuator Profiles, against the committed Spectral Purity (1c89d6c): flash +1,792 B (228,824 B
+in all, 16.5 KB still free), RAM +144 B `.bss` (the 140 B RAM copy of the page and its state;
+heap 4,696 B), stack 40 B for the edit callback (plus upstream's keypad, as any menu), no new
+warnings.
+
+## Resources (0.5.0 Spectral Purity, against 0.4.0)
 
 Clean equivalent build (`make TOOLKIT_COMMIT=0000000`).
 
