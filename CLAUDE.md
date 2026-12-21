@@ -136,6 +136,7 @@ a `.bin`/`.hex` byte-identical to the official `tinySA4_v1.4-354-gd17726a` relea
 - Toolkit 0.7.0 (Receiver Test): 238,072 B flash (+3,416 B), 7.5 KB free, .data +56 B (heap 4,472 B).
 - Toolkit 0.7.1 (flash optimization, no functional change): 237,308 B flash (-764 B), 8.3 KB free, RAM unchanged.
 - Toolkit 0.8.0 (Startup & Session Memory): 238,404 B flash (+1,096 B), 7.2 KB free, +24 B RAM (heap 4,448 B).
+  Display and navigation fixes: 238,412 B (+8 B).
 Report the flash/RAM/stack delta of every change against this baseline.
 
 ## Upstream code facts worth knowing

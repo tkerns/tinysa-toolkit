@@ -79,7 +79,7 @@ static uint32_t tk_mem[3];                // 100 Hz units (as stored), 0: none. 
 static void    tk_bk_save(void);
 
 // Go to a menu at a given level of the menu stack, as menu_push_submenu() and menu_move_back() do
-// for one level. Used to jump to the Toolkit home (level 1) or the classic main menu (level 0).
+// for one level. Used to jump to the Toolkit home (level 1) or a tool (level 2).
 static void toolkit_goto(int level, const menuitem_t *menu)
 {
   bool form = current_menu_is_form();
@@ -211,13 +211,6 @@ static UI_FUNCTION_CALLBACK(menu_toolkit_home_cb)
   (void)item;
   (void)data;
   toolkit_goto(1, menu_toolkit);
-}
-
-static UI_FUNCTION_CALLBACK(menu_toolkit_classic_cb)
-{
-  (void)item;
-  (void)data;
-  toolkit_goto(0, menu_top);
 }
 
 // ==============================================================================================
@@ -650,19 +643,20 @@ static bool toolkit_full_screen(void)
 
 // After a setup that only re-centres the sweep the page shows the same things: no full redraw,
 // which would clear it (flicker). reset_settings() asks for one (REDRAW_AREA); the spectrum, if it
-// is shown instead of the page, still gets it.
+// is shown instead of the page, still gets it. A full redraw already due (hc.full: a keypad just
+// closed, a new screen) stays due.
 static void hc_quiet(void)
 {
-  hc.full = hc.menu_dirty = false;
   if (toolkit_full_screen())
     redraw_request &= ~REDRAW_AREA;
 }
 
 static void hc_set_state(uint8_t state)
 {
+  if (state != hc.state)                  // another screen: draw all of it, once
+    hc.full = hc.menu_dirty = true;
   hc.state = state;
   hc.sweeps = 0;                          // sweeps counted from here
-  hc.full = hc.menu_dirty = true;
 }
 
 // Level at the tinySA input connector. The displayed levels have EXTERNAL GAIN taken out
@@ -779,6 +773,7 @@ static void hc_out_of_range(void)
                  config.ultra ? "1 MHz .. analyzer max" : "1 .. 800 MHz, more with ULTRA", 3000);
   hc.msg = "Frequency out of range.";
   hc_set_state(HC_START);
+  hc.full = true;                         // the message box was drawn over the page
 }
 
 // Set up the sweep around f0 (called by hc_measure() after its defaults and range check).
@@ -1228,8 +1223,10 @@ static void hc_analyze(void)
   if (!hc.valid) {
     for (int i = 1; i < MARKERS_MAX; i++) // no stale harmonic markers on the spectrum either
       markers[i].enabled = M_DISABLED;
-    if (dc_running() && hc.sweeps >= 2)
+    if (dc_running() && hc.sweeps >= 2) {
       dc_stop("Fundamental lost during the check.");
+      hc.full = hc.menu_dirty = true;     // the result screen, with LIVE instead of CANCEL
+    }
     return;
   }
   hc.f_meas = markers[0].frequency;       // interpolated by upstream's peak tracking
@@ -1575,6 +1572,10 @@ static void sh_draw(void)
 
 // The two level lines (fundamental at the input, at the source) and the warning footer lines.
 // "At the input" is the measured fundamental only: other signals add to the total input power.
+// Only for screens with a frequency (CONFIRM, MEASURE): the setup and search screens have their
+// instructions where the level lines are.
+static void hc_draw_foot(float input, bool known);
+
 static void hc_draw_levels(float input, bool known)
 {
   char buf[64];
@@ -1587,11 +1588,17 @@ static void hc_draw_levels(float input, bool known)
   else
     tk_f(buf, sizeof buf, "EXT GAIN %+.1f dB", setting.external_gain);
   hc_line(HC_LINE_B_Y, LCD_DARK_GREY, buf, 0);
+  hc_draw_foot(input, known);
+}
+
+static void hc_draw_foot(float input, bool known)
+{
   uint16_t color = LCD_DARK_GREY;
   const char *w = known ? hc_warning(input, &color) : NULL;
-  hc_foot(1, color, w ? w : sp.on
-          ? "dBc: relative to the carrier. No pass/fail."
-          : "dBc: level relative to the measured fundamental.");
+  if (w || !sh.on)                        // Signal Hunt shows no dBc
+    hc_foot(1, color, w ? w : sp.on
+            ? "dBc: relative to the carrier. No pass/fail."
+            : "dBc: level relative to the measured fundamental.");
   hc_foot(2, w ? color : LCD_DARK_GREY,
           w ? "Software cannot protect the input. Reduce the level."
           : sp.on ? "Includes the analyzer's own phase noise and spurs."
@@ -1850,7 +1857,7 @@ static void hc_draw(bool full)
       hc_text(8, 158, LCD_DARK_GREY, "Keep the input below -25 dBm.");
     }
     hc_text(8, 180, LCD_DARK_GREY, "40 dB attenuator: EXT GAIN -40 dB");
-    hc_draw_levels(0, false);
+    hc_draw_foot(0, false);
     break;
   case HC_FIND_WIDE:
   case HC_FIND_ZOOM:
@@ -1858,7 +1865,7 @@ static void hc_draw(bool full)
     plot_printf(buf, sizeof buf, "%s sweep, min. -60 dBm input",
                 hc.state == HC_FIND_WIDE ? "Wide" : "Narrow");
     hc_text(8, 82, LCD_DARK_GREY, buf);
-    hc_draw_levels(0, false);
+    hc_draw_foot(0, false);
     break;
   case HC_CONFIRM:
     hc_draw_big_freq(hc.f0, LCD_FG_COLOR);
@@ -1873,21 +1880,52 @@ static void hc_draw(bool full)
   }
 }
 
+// The page is no longer shown: clear it once, then upstream draws its own screen. A form menu
+// (Toolkit home, profiles) has cleared the screen itself when it opened.
+static void hc_give_back(void)
+{
+  hc.shown = false;
+  if (UI_OFF || current_menu_is_form())
+    return;
+  redraw_frame();
+  if (ui_mode == UI_MENU)
+    draw_menu();
+  redraw_request |= REDRAW_AREA | REDRAW_FREQUENCY | REDRAW_CAL_STATUS | REDRAW_BATTERY;
+}
+
+// End the tool: tone off, a distortion check gives its attenuation back, no HOLD left behind.
+static void hc_stop(void)
+{
+  toolkit_tone = false;                   // Signal Hunt: tone off, sweep() takes the audio back
+  sh.on = false;
+  sh_tone();
+  dc_stop(NULL);
+  dc.phase = DC_OFF;
+  hc.state = HC_OFF;
+  sweep_mode |= SWEEP_ENABLE;
+}
+
 // Called by the sweep thread loop (main.c) after every pass, before the screen is drawn.
 void toolkit_process(bool completed)
 {
-  if (hc.state == HC_OFF || (sweep_mode & SWEEP_SELFTEST))
+  if (sweep_mode & SWEEP_SELFTEST)
     return;
-  tk_bk_save();                           // RTC backup registers: cheap, no flash wear
-  if (rx.on)
-    rx_check();                           // every pass: the generator settings, the way out
-  else if (completed)
-    hc_sweep_done();
-  sh_tone();                              // also while the spectrum is shown
-  if (!toolkit_full_screen() || UI_OFF) {
-    if (hc.shown)                         // the spectrum takes the screen back: draw it all
-      redraw_request |= REDRAW_AREA | REDRAW_FREQUENCY | REDRAW_CAL_STATUS | REDRAW_BATTERY;
-    hc.shown = false;
+  // Left some other way (the USB menu command goes to the classic menu): the tool ends here too.
+  // Its settings stay: the command may have set them. (Receiver Test: rx_check(), RF off.)
+  if (hc.state != HC_OFF && !rx.on && (menu_current_level < 2
+      || menu_stack[2] != (sh.on ? menu_toolkit_hunt : menu_toolkit_harm)))
+    hc_stop();
+  if (hc.state != HC_OFF) {
+    tk_bk_save();                         // RTC backup registers: cheap, no flash wear
+    if (rx.on)
+      rx_check();                         // every pass: the generator settings, the way out
+    else if (completed)
+      hc_sweep_done();
+    sh_tone();                            // also while the spectrum is shown
+  }
+  if (UI_OFF || !toolkit_full_screen()) { // SPECTRUM, a form menu, or the tool has ended
+    if (hc.shown)
+      hc_give_back();
     return;
   }
   // draw_all() leaves REDRAW_AREA set while the page is shown (it draws nothing then): a keypad
@@ -1915,20 +1953,17 @@ void toolkit_process(bool completed)
 
 // ---- Harmonic Check callbacks ----------------------------------------------------------------
 
+// Back to the Toolkit home, the only way out of a tool: RF off first, then a normal analyzer
+// (LOAD DEFAULTS: no harmonic bands, delta markers, zero span or generator mode) without a hidden
+// EXT GAIN correction, so Classic starts clean. Calibration, presets and what the tools remember
+// (tk_mem, sh, rx, the backup registers) are not touched.
 static void hc_leave(void)
 {
-  toolkit_tone = false;                   // Signal Hunt: tone off, sweep() takes the audio back
-  sh.on = false;
-  if (rx.on) {                            // Receiver Test: RF off, back to the analyzer
-    setting.mute = true;
-    rx.on = false;
-    hc_defaults();
-  }
-  sh_tone();
-  dc_stop(NULL);
-  dc.phase = DC_OFF;
-  hc.state = HC_OFF;                      // the analyzer keeps the harmonic sweep, as Band Scan
-  sweep_mode |= SWEEP_ENABLE;             // no HOLD left behind
+  setting.mute = true;                    // Receiver Test: RF off before anything else
+  rx.on = false;
+  hc_stop();
+  hc_defaults();
+  set_external_gain(0.0);
 }
 
 // Home screen row: start from defaults, clear EXTERNAL GAIN (no hidden correction), then the
@@ -2088,14 +2123,6 @@ static UI_FUNCTION_CALLBACK(menu_hc_home_cb)
   toolkit_goto(1, menu_toolkit);
 }
 
-static UI_FUNCTION_CALLBACK(menu_hc_classic_cb)
-{
-  (void)item;
-  (void)data;
-  hc_leave();
-  toolkit_goto(0, menu_top);
-}
-
 static const menuitem_t menu_toolkit_harm[] = {
   { MT_TITLE,        0, MT_CUSTOM_LABEL,    menu_hc_title_acb },
   { MT_ADV_CALLBACK, 0, MT_CUSTOM_LABEL,    menu_hc_run_acb },
@@ -2105,7 +2132,6 @@ static const menuitem_t menu_toolkit_harm[] = {
   { MT_ADV_CALLBACK, 0, MT_CUSTOM_LABEL,    menu_hc_gain_acb },
   { MT_CALLBACK,     0, "SPECTRUM",         menu_hc_spectrum_cb },
   { MT_CALLBACK,     0, "TOOLKIT\nHOME",    menu_hc_home_cb },
-  { MT_CALLBACK,     0, "CLASSIC\nMENU",    menu_hc_classic_cb },
   { MT_NONE,         0, NULL, NULL }  // sentinel
 };
 
@@ -2215,7 +2241,6 @@ static const menuitem_t menu_toolkit_hunt[] = {
   { MT_ADV_CALLBACK, 0,         MT_CUSTOM_LABEL, menu_hc_gain_acb },
   { MT_CALLBACK,     0,         "SPECTRUM",      menu_hc_spectrum_cb },
   { MT_CALLBACK,     0,         "TOOLKIT\nHOME", menu_hc_home_cb },
-  { MT_CALLBACK,     0,         "CLASSIC\nMENU", menu_hc_classic_cb },
   { MT_NONE,         0,         NULL, NULL }  // sentinel
 };
 
@@ -2576,7 +2601,6 @@ static const menuitem_t menu_toolkit_rx[] = {
   { MT_ADV_CALLBACK, RX_B_MARK,  MT_CUSTOM_LABEL, menu_rx_acb },
   { MT_ADV_CALLBACK, 0,          MT_CUSTOM_LABEL, menu_hc_gain_acb },
   { MT_CALLBACK,     0,          "TOOLKIT\nHOME", menu_hc_home_cb },
-  { MT_CALLBACK,     0,          "CLASSIC\nMENU", menu_hc_classic_cb },
   { MT_NONE,         0,          NULL, NULL }  // sentinel
 };
 
@@ -2929,6 +2953,5 @@ static const menuitem_t menu_toolkit_scan[] = {
   { MT_TITLE,    0, MT_CUSTOM_LABEL,     menu_toolkit_scan_title_acb },
   { MT_CANCEL,   0, S_LARROW" BANDS",     NULL },
   { MT_CALLBACK, 0, "TOOLKIT\nHOME",      menu_toolkit_home_cb },
-  { MT_CALLBACK, 0, "CLASSIC\nMENU",      menu_toolkit_classic_cb },
   { MT_NONE,     0, NULL, NULL }  // sentinel
 };

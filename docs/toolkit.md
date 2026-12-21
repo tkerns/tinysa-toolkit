@@ -33,7 +33,6 @@ Classic main menu (level 0)          MODE screen
                    <band name>
                    < BANDS        -> the band list it came from
                    TOOLKIT HOME   -> Toolkit home
-                   CLASSIC MENU   -> classic main menu, everything as upstream from there
 ```
 
 - Touch and the jog switch work everywhere (the upstream menu code handles both).
@@ -42,7 +41,13 @@ Classic main menu (level 0)          MODE screen
   `menu` command uses (`menu 3` = FREQUENCY), do not change.
 - From the signal generator (via MODE), entering the Toolkit switches to spectrum analyzer mode
   first, as MODE > Spectrum Analyzer does: the generator output and the calibration output go off.
-- Startup is unchanged: the tinySA starts in the classic interface.
+- **Classic analyzer** is only on the Toolkit home; every tool leaves through TOOLKIT HOME. Leaving
+  Harmonic Check, Spectral Purity, Signal Hunt or Receiver Test loads the defaults (as PRESET >
+  LOAD DEFAULTS: normal spectrum analyzer, no harmonic bands, delta markers, zero span or generator
+  mode) and clears EXTERNAL GAIN, so the classic interface starts clean. Calibration, presets and
+  what the tools remember are kept. Band Scan is a normal sweep already: its band stays. Opening
+  and closing the Toolkit home without a tool changes nothing in analyzer mode.
+- Startup screen: Startup & Session Memory, below.
 
 ## Band Scan
 
@@ -118,8 +123,8 @@ The results page takes the 400 pixels left of a side menu:
 | H2  293.041 MHz  -63.4 dBc  ======       | SPECTRUM |
 | H3  439.562 MHz  ~-78.2 dBc ==           | TOOLKIT  |
 | H4  586.083 MHz  N/D  (thr. -82 dBc)     | HOME     |
-| H6  879.124 MHz  needs ULTRA             | CLASSIC  |
-| RBW 3.0 kHz   bands +/-100 kHz   sweep 12| MENU     |
+| H6  879.124 MHz  needs ULTRA             |          |
+| RBW 3.0 kHz   bands +/-100 kHz   sweep 12|          |
 | warning line, protection line            |          |
 +------------------------------------------+----------+
 ```
@@ -145,8 +150,12 @@ The results page takes the 400 pixels left of a side menu:
    markers. A touch or a jog press opens the side menu, and with it the results page, again.
    Touching the results page (outside the side menu) or moving the jog past the last button
    also shows the spectrum, as everywhere in the upstream menus.
-7. **TOOLKIT HOME** and **CLASSIC MENU** leave Harmonic Check (a HOLD is ended). The analyzer
-   keeps the harmonic sweep, as Band Scan keeps the band.
+7. **TOOLKIT HOME** leaves Harmonic Check: a HOLD or a distortion check ends, the analyzer goes
+   back to its defaults (no harmonic bands or markers). After a USB `menu` command the tool ends
+   too, but the settings stay, since the command may have set them.
+
+The setup and search screens show instructions only. The level lines ("Fundamental at input",
+"At the source") are drawn from the CONFIRM screen on, when there is a frequency.
 
 ### Measurement
 
@@ -252,7 +261,7 @@ Restoring: through upstream's `set_attenuation()` with the saved value, which ma
 dirty, so the first point of the next sweep writes the attenuator (PE4302) and recalculates the
 level correction; then the auto/manual flag is set back, and automatic attenuation continues
 from the saved value. That happens on every way out: end of the check, CANCEL CHECK, a lost
-fundamental, FUND FREQ, AUTO FIND, EXT GAIN, TOOLKIT HOME, CLASSIC MENU. The check notices an
+fundamental, FUND FREQ, AUTO FIND, EXT GAIN, TOOLKIT HOME. The check notices an
 attenuation changed elsewhere (a USB command, after each sweep): it then stops and keeps that
 new setting ("not restored"). SPECTRUM is allowed during the check. The attenuation is not saved
 in flash, so a power cycle also ends it.
@@ -266,7 +275,7 @@ more than 25.5 dB of attenuation cannot be checked (add external attenuation).
 The strongest unwanted signals close to a carrier: PLL reference spurs, hum and noise
 sidebands, synthesizer products. It is the second mode of the Harmonic Check page and shares
 its fundamental entry (FUND FREQ, AUTO FIND + USE THIS), level lines and warnings, HOLD/RUN,
-EXT GAIN (cleared on entry), SPECTRUM, TOOLKIT HOME and CLASSIC MENU. The fifth button is
+EXT GAIN (cleared on entry), SPECTRUM and TOOLKIT HOME. The fifth button is
 **SPAN** (200 kHz, 2 MHz, 20 MHz total, centred on the carrier) instead of DIST CHECK.
 
 ```
@@ -278,7 +287,7 @@ EXT GAIN 0 dB: no attenuator correction | AUTO FIND|
 1  146.5450   +25.0 kHz   -58.2  5/5    | EXT GAIN |
 2  146.4950   -25.0 kHz   -59.0  2/5    | SPECTRUM |
 3  No additional peaks detected.        | TOOLKIT  |
-Carrier excluded -35.6 kHz .. +35.6 kHz | CLASSIC  |
+Carrier excluded -35.6 kHz .. +35.6 kHz |          |
 RBW 10.0 kHz   span 2 MHz   sweep 12
 dBc: relative to the carrier. No pass/fail.
 Includes the analyzer's own phase noise and spurs.
@@ -346,7 +355,7 @@ Floor -112.0 dBm, signal +64.7 dB       | SPAN 200 kHz / ZERO
 At the source: -7.3 dBm  (Bird 40dB -40.0 dB)| RESET PEAK
 RBW 10.0 kHz  span 200 kHz  ATT 0.0 dB  sweep 12 | TONE
 Level: strongest point at the signal, at input.  | EXT GAIN, SPECTRUM,
-Auto attenuation and warnings do not protect it. | TOOLKIT HOME, CLASSIC
+Auto attenuation and warnings do not protect it. | TOOLKIT HOME
 ```
 
 **NARROW** (one signal): FREQ (keypad) or AUTO FIND (strongest signal, confirm with USE THIS).
@@ -421,7 +430,7 @@ Nominal at the radio. meter: measured; ear, seen: judged | FREQ |
 12 dB SINAD  -119.5 dBm  0.24 uV  meter    | MOD FM 3k   |
 Sq. opens    -121.0 dBm  0.20 uV  seen     | MARK RESULT |
 Sq. closes   --                            | EXT GAIN    |
-MDS          --                            | TOOLKIT HOME, CLASSIC
+MDS          --                            | TOOLKIT HOME
 Never key the radio: TX power would hit the tinySA.
 Leak check: cable off, the radio must not hear it.
 Calculated levels, not a verified RF level.
@@ -432,8 +441,8 @@ Calculated levels, not a verified RF level.
   (S9) at the radio to start from.
 - **RF ON** is the only way the output goes on. RF goes off when the frequency, the modulation or
   EXT GAIN changes, here or over USB (checked on every pass of the sweep loop), when EXT GAIN or
-  FREQ is pressed (before anything changes), and when the tool is left: TOOLKIT HOME and CLASSIC
-  MENU also go back to the analyzer. Left any other way (a USB mode or `menu` command), RF goes off
+  FREQ is pressed (before anything changes), and when the tool is left: TOOLKIT HOME
+  also goes back to the analyzer. Left any other way (a USB mode or `menu` command), RF goes off
   and nothing else is touched.
 - **Levels** are set and shown as the **nominal level at the radio**: generator output + EXT GAIN
   (an attenuator profile: a 40 dB attenuator is -40). LEVEL -/+ step by 1, 3 or 10 dB (STEP) and
@@ -613,6 +622,22 @@ the registers (`TK_BK_REG[i]`, a `volatile` pointer: the compiler must really wr
 register, not keep the value in a CPU register or drop "unused" writes). A `typedef char
 tk_bk_assert[cond ? 1 : -1]` makes the build fail if the block is not 32 bytes or does not fit
 after upstream's registers: an array of size -1 is a compile error, a cheap static assert.
+
+## Resources (0.8.0 display and navigation fixes, against 6a664e3)
+
+Flash +8 B (238,412 B in all, 7.2 KB still free; 2,228 B above the 5 KiB reserve): the fixes were
+paid for by the removed CLASSIC MENU buttons and callbacks. RAM and deepest stack path unchanged,
+no upstream file changed, no new warnings. What was wrong and how it works now:
+
+- The setup and search screens also drew the level lines (y 62 and 80), over their instructions
+  (y 60 and 82): they now draw only the footer (`hc_draw_foot()`).
+- Leaving a tool set the state to OFF, and `toolkit_process()` returned on OFF before asking for a
+  redraw, so the page stayed on screen. Handing the screen back (`hc_give_back()`: clear once, draw
+  the side menu, let upstream draw the rest) now comes before that, whatever ended the page.
+- Leaving a tool kept its measurement setup: `hc_leave()` now loads the defaults.
+- A full redraw is requested when the screen changes (`hc_set_state()` with another state), after a
+  keypad or a message box; an automatic re-centring can no longer cancel one that is due.
+- A distortion check that ends because the fundamental is lost redraws the page and its buttons.
 
 ## Resources (0.8.0 Startup & Session Memory, against 0.7.1)
 

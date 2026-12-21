@@ -35,7 +35,7 @@ Status levels, each one includes the ones before it:
 | Adjacent channel power | | Planned | upstream MEASURE > CHANNEL POWER (M_CP) as a Toolkit page; about 1.2-1.8 KB |
 | Simplified RF generator | 0.7.0 | Bench-tested | the Receiver Test page without MARK: frequency, level at the radio, CW / FM 3k / FM 1.5k / AM 30%, explicit RF ON. All four presets give recognizable signals; frequency +40-60 Hz at 146.520 MHz; FM deviation unsteady with 9-12 % distortion, CW 270 Hz residual deviation, AM 30 % reads 24-26 % (same behavior with the classic generator). Open: level and modulation accuracy |
 | Better touch navigation (tile interface) | | Planned | decided after more use of the form rows |
-| Startup & Session Memory | 0.8.0 | Implemented | startup screen Toolkit Home (default), Classic or Last Tool ("Start with" row on the home screen); each tool keeps its settings between tools; last tool and its settings kept across power cycles in the RTC backup registers, no flash writes. RF always starts off. Never restored: RF on, results, HOLD, a distortion check, EXT GAIN. +1,096 B flash, +24 B RAM. To bench-test: checklist in the section below. **Physical verification of RF off at startup is pending** (checklist items 4 and 5, on the IFR); until then RF startup safety rests on code review only |
+| Startup & Session Memory | 0.8.0 | Implemented | startup screen Toolkit Home (default), Classic or Last Tool ("Start with" row on the home screen); each tool keeps its settings between tools; last tool and its settings kept across power cycles in the RTC backup registers, no flash writes. RF always starts off. Never restored: RF on, results, HOLD, a distortion check, EXT GAIN. +1,096 B flash, +24 B RAM. First test found display and navigation faults, fixed (+8 B), to retest. To bench-test: checklist in the section below. **Physical verification of RF off at startup is pending** (checklist items 4 and 5, on the IFR); until then RF startup safety rests on code review only |
 
 ## Flash budget (after 0.7.0, audit of 2026-12-20)
 
@@ -49,7 +49,7 @@ After the 0.7.1 optimization: 237,308 B used, 8,452 B free, **3,332 B spendable*
 table-driven and small helpers do not pay at `-Og`. Further savings would mean shorter texts
 (excluded for safety warnings) or removing features.
 
-After 0.8.0 (Startup & Session Memory, +1,096 B): 238,404 B used, 7,356 B free, **2,236 B
+After 0.8.0 (Startup & Session Memory +1,096 B, display fixes +8 B): 238,412 B used, 7,348 B free, **2,228 B
 spendable** above the 5 KiB reserve.
 Compiler options give nothing safe: `-falign-functions=16` has no effect at `-Og`, `-Os` for the
 Toolkit code alone saves 8 B, LTO or other flags would change upstream's RF timing and the
@@ -113,6 +113,39 @@ Limitations:
 
 **Pending:** the RF startup safety above is established from the code only. Physical
 verification on the IFR (checklist items 4 and 5) has not been done yet.
+
+First test of 0.8.0 (6a664e3), by Tom: setup screens of Signal Hunt and Harmonic Check partly
+erased with level text over them; the page stayed on screen after switching to Classic; Classic
+kept the harmonic markers and the multi band sweep. Causes and fixes: `docs/toolkit.md`, Resources
+(0.8.0 display and navigation fixes). Not yet retested on the device.
+
+Limitation: switched off inside a tool, upstream's SAVE SETTINGS restores that tool's sweep range
+and RBW at the next start (never its harmonic bands or markers). Opening Classic from the home
+screen then shows that range until a tool is opened and left, or LOAD DEFAULTS is used.
+
+Regression checklist (0.8.0 display and navigation fixes):
+a. Setup screens: with no remembered frequency (or after AUTO FIND without a signal, or STOP FIND),
+   Harmonic Check, Spectral Purity and Signal Hunt NARROW show complete instructions, nothing over
+   them, also after waiting several sweeps. The search screens too.
+b. AUTO FIND with a signal: SEARCHING, CONFIRM, USE THIS, measurement: each screen replaces the one
+   before completely. An out of range frequency: message, then a clean setup screen.
+c. Live pages: no flicker in Harmonic Check, Spectral Purity, Signal Hunt (200 kHz, zero span,
+   BROAD) and Receiver Test.
+d. SPECTRUM and back in the first three tools, several times: no leftovers either way. In Harmonic
+   Check the harmonic markers and bands are there in SPECTRUM.
+e. Keypads and EXT GAIN profile list, entered and cancelled: no leftovers.
+f. Every tool has TOOLKIT HOME and no CLASSIC MENU (Band Scan too).
+g. From each tool: TOOLKIT HOME, Classic analyzer: normal 0-800 MHz sweep, one marker, no
+   harmonic bands, EXT GAIN 0, no page graphics. After Band Scan: the band stays.
+h. Classic settings of your own, open the Toolkit home, back to Classic: unchanged.
+i. The tools still remember their frequencies and settings after a visit to Classic; calibration,
+   presets and attenuator profiles unchanged.
+j. Receiver Test with RF ON, on the IFR: TOOLKIT HOME switches RF off; also on FREQ, MOD, EXT GAIN.
+k. DIST CHECK: CANCEL CHECK, TOOLKIT HOME during it, and carrier off during it (result screen with
+   LIVE): the attenuation is back to auto or its earlier value.
+l. Signal Hunt with TONE on: TOOLKIT HOME silences it.
+m. USB `menu 3` while Harmonic Check is shown: the FREQUENCY menu, no page graphics left.
+n. 14 self tests, tinySA-App.
 
 Bench checklist (0.8.0):
 1. First start after the update (backup block still empty): Toolkit Home.
