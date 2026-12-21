@@ -165,7 +165,25 @@ Expected levels are 20 log10 |Jn(index)| of the Bessel functions: J0(2.405) = 0,
 0.519; J0(3.0) = -0.260, J1(3.0) = 0.339; J0(5.520) = 0, J1(5.520) = -0.340. If the measured
 lines match within about 1 dB, a Bessel line fit can give deviation to a few percent.
 
+### 6. RTC backup register retention (for Startup & Session Memory)
+
+Uses upstream's own SAVE SETTINGS, which keeps its state in the same backup registers, so it
+needs no new code. CONFIG: SAVE SETTINGS checked.
+a. Classic analyzer: set START 100 MHz, STOP 110 MHz. Switch off with the power switch (USB
+   unplugged), wait 1 minute, switch on: are 100-110 MHz back?
+b. The same with a longer wait (an hour or overnight).
+c. The same with USB connected while switched off.
+d. Set 100-110 MHz, then flash the next firmware with tinySA-App (DFU): after the update, are
+   100-110 MHz back? (And with the SD card update, if used.)
+
+| Test | Settings restored? |
+|---|---|
+| a. power off 1 min, USB unplugged | |
+| b. power off 1 h or overnight | |
+| c. power off, USB connected | |
+| d. firmware update with tinySA-App | |
+
 ## Results
 
-Order: the 0.7.1 regression test first, then the five experiments one at a time, each reviewed
+Order: the 0.7.1 regression test first, then the experiments one at a time, each reviewed
 before the next. No feature is implemented before the results are reviewed.

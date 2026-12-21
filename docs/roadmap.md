@@ -35,7 +35,7 @@ Status levels, each one includes the ones before it:
 | Adjacent channel power | | Planned | upstream MEASURE > CHANNEL POWER (M_CP) as a Toolkit page; about 1.2-1.8 KB |
 | Simplified RF generator | 0.7.0 | Bench-tested | the Receiver Test page without MARK: frequency, level at the radio, CW / FM 3k / FM 1.5k / AM 30%, explicit RF ON. All four presets give recognizable signals; frequency +40-60 Hz at 146.520 MHz; FM deviation unsteady with 9-12 % distortion, CW 270 Hz residual deviation, AM 30 % reads 24-26 % (same behavior with the classic generator). Open: level and modulation accuracy |
 | Better touch navigation (tile interface) | | Planned | decided after more use of the form rows |
-| Startup & Session Memory | | Planned | startup screen Toolkit Home (default), Classic or Last Tool; each tool keeps its settings in RAM between tools; last tool and its settings kept across power cycles. Never restored: RF on, results, a distortion check. Design in the section below; about 1.0-1.4 KB flash, about 20 B RAM |
+| Startup & Session Memory | | Planned | startup screen Toolkit Home (default), Classic or Last Tool; each tool keeps its settings in RAM between tools; last tool and its settings kept across power cycles. Never restored: RF on, results, a distortion check. Design in the section below (RTC backup registers, no flash writes); about 0.8-1.1 KB flash, about 20 B RAM |
 
 ## Flash budget (after 0.7.0, audit of 2026-12-20)
 
@@ -54,50 +54,54 @@ reproducible build.
 
 ## Startup & Session Memory (proposed design, not implemented)
 
-Three kinds of memory, each kept where it costs least and wears nothing out:
+Revised: everything that survives a power cycle goes in the RTC backup registers, nothing in
+flash. The attenuator profile page and its format stay as they are.
 
-1. **Startup preference** (Toolkit Home, Classic, Last Tool; default Toolkit Home): changes
-   rarely and must survive a flat battery, so it goes in flash, in the Toolkit's own page
-   (0x0803F800) next to the attenuator profiles: page format version 2 adds one byte, version 1
-   pages are still read (profiles kept, preference Toolkit Home). Written only when the
-   preference is changed, erased and read back as SAVE does now; upstream's config, calibration
-   and presets are not touched.
-2. **Session memory** (RAM): each tool keeps its own settings between tools: Harmonic Check and
+1. **Session memory** (RAM): each tool keeps its own settings between tools: Harmonic Check and
    Spectral Purity their own carrier frequency, Signal Hunt its NARROW frequency (now forgotten)
    besides mode, span, band and tone (already kept), Receiver Test frequency, modulation and step
    (already kept). A remembered frequency starts a fresh measurement, never shows old results.
-3. **Last tool across power cycles**: the RTC backup registers, battery-backed RAM in the STM32.
-   Upstream's SAVE SETTINGS uses 6 of the 16 (24 B); the Toolkit would use the next 10 (40 B,
-   with a magic number and a checksum, a build check against upstream's `USED_BACKUP_SIZE`).
-   Writing them costs no flash wear, so they are simply kept up to date while a tool runs: no
-   "save at switch-off" is needed (the tinySA cannot detect switch-off anyway). Contents: last
-   tool, band, the frequencies above (32 bit, 100 Hz steps), Signal Hunt mode bits and range,
-   Receiver Test modulation, step and level.
+2. **RTC backup registers**, battery-backed RAM in the STM32: upstream's SAVE SETTINGS uses 6 of
+   the 16 (24 B); the Toolkit would use the next 10 (40 B) with a magic number, a version and a
+   checksum, and a build check against upstream's `USED_BACKUP_SIZE` / `MAX_BACKUP_SIZE`. They
+   hold the **startup preference** (Toolkit Home, Classic, Last Tool), the last tool, its band,
+   the frequencies above (32 bit, 100 Hz steps), Signal Hunt mode bits and range, and Receiver
+   Test modulation, step and level. Writing them costs no flash wear, so they are kept up to date
+   while a tool runs; no "save at switch-off" is needed (the tinySA cannot detect it anyway).
+   Lost backup memory (wrong magic or checksum) means: Toolkit Home, defaults.
 
-At startup a small hook in `main.c` (after upstream restores its own state) opens Toolkit Home,
-leaves the classic screen, or opens the last tool through its normal entry, which already
-switches RF off, clears EXTERNAL GAIN and starts measuring fresh. In every case `setting.mute` is
-set first: RF starts OFF, also after upstream restored generator mode.
+**RF at startup.** From `main.c`: `setup_sa()` puts the radio chips in receive mode; the startup
+preset (`caldata_recall(0)`) and upstream's backup restore only change `setting`; the hardware
+follows `setting` only in `sweep()`, in the sweep thread, which is created after both
+(`chThdCreateStatic(waThread1, ...)`). So nothing can transmit before that point. One upstream
+case does start with RF on today: a startup preset saved in generator mode with RF on, and the
+backup naming the same mode (`set_mode()` returns early, `reset_settings()` with its mute is
+skipped, the preset's `mute = false` stays). The Toolkit hook goes in `main.c` just before the
+sweep thread is created, inside `#ifdef TOOLKIT_VERSION`: it sets `setting.mute = true` first,
+whatever the startup screen (Classic included), then opens Toolkit Home, leaves the classic
+screen, or opens the last tool through its normal entry (RF off, EXTERNAL GAIN cleared, a fresh
+measurement). RF therefore starts OFF in every case, before the first sweep.
 
 Never restored: RF output on, measurement results, a distortion check, HOLD, EXT GAIN or an
-attenuator profile (the pages clear EXT GAIN on entry, so a forgotten attenuator cannot shift a
-level unseen), RF Calculator values (16 B, not worth the space).
+attenuator profile (the pages clear EXT GAIN on entry), RF Calculator values.
 
-Limitations of remembering across power cycles:
-- The backup registers keep their content only while the battery powers the RTC: a flat or
-  disconnected battery loses the last tool (startup falls back to Toolkit Home and defaults; the
-  preference in flash stays). The same is true of upstream's SAVE SETTINGS.
-- Upstream resets the whole backup domain if the RTC clock source changes (`rtc.c`, LSE not
-  starting): same loss.
-- With upstream's SAVE SETTINGS switched off, the last tool is not restored either (one rule).
-- PRESET > LOAD DEFAULTS (clear) clears only upstream's registers; the Toolkit's would survive it
-  unless an upstream hook is added (not proposed).
-- A firmware update keeps the registers; the magic number makes a new firmware with another
-  layout ignore them.
+Limitations:
+- The backup registers keep their content only while the battery powers the RTC domain: a flat
+  or disconnected battery loses preference and last tool (startup: Toolkit Home, defaults), as it
+  loses upstream's SAVE SETTINGS.
+- ChibiOS resets the backup domain at startup if the configured RTC clock source differs from
+  the one running (`hal_lld_backup_domain_init()`): not expected between our builds (same
+  `mcuconf.h`), possible with a firmware that selects another source.
+- With upstream's SAVE SETTINGS off the last tool is not restored (the preference still is).
+- PRESET > LOAD DEFAULTS (clear) clears only upstream's registers.
+- Retention through power-off and a firmware update follows from the hardware and the code
+  (a reset or a flash write does not touch the backup domain), to be confirmed on the device:
+  experiment 6 in `docs/hardware-experiments.md`.
 
-Cost estimate: about 1.0-1.4 KB flash (preference and page version 2 about 0.4 KB, startup hook
-0.1 KB, session memory 0.2 KB, backup pack/unpack/restore 0.4-0.6 KB) and about 20 B RAM, out of
-the 3,332 B spendable: it competes with FM deviation and CTCSS for the same space.
+Cost estimate (revised): about 0.8-1.1 KB flash (backup pack/unpack/checksum 0.35-0.45 KB,
+startup hook and last-tool restore 0.2-0.3 KB, preference row 0.1 KB, session memory
+0.15-0.2 KB) and about 20 B RAM, out of the 3,332 B spendable. It still competes with FM
+deviation and CTCSS for that space.
 
 ## Hardware limits for FM and CTCSS
 
