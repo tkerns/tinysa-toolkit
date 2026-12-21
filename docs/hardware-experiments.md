@@ -48,8 +48,8 @@ Conditions for it to work, each checked by an experiment below:
 4. **No AM on the signal and a known carrier frequency:** AM or a carrier offset reads as
    deviation. The carrier is measured first in a narrow sweep.
 
-Expected outcome, to be confirmed: a live reading with something like +/-10-20 % accuracy at
-+/-2.5-5 kHz, if the RSSI is fast enough; the Bessel line fit stays the accurate method with a
+Hypothesis, not a specification: a live reading with something like +/-10-20 % accuracy at
++/-2.5-5 kHz, if the RSSI is fast enough. Only experiment 3d below establishes the real accuracy; the Bessel line fit stays the accurate method with a
 test tone. Neither method sees CTCSS deviation reliably (too small: 10-15 % of the deviation).
 
 ## Experiments (classic interface, IFR 1600 as the source)
@@ -105,6 +105,30 @@ c. Read the trace swing (dB, peak to peak) and compare it with the static levels
 | 30 kHz | 5 kHz | | | | |
 | 10 kHz | 2.5 kHz | | | | |
 
+d. **Repeatability and accuracy against the IFR.** Only if b and c show that the RSSI follows FM.
+   For each combination: measure the skirt again (a) at that level and RBW, convert the trace's
+   peak swing to deviation through the skirt (by hand: the offsets where the static levels equal
+   the trace's highest and lowest readings), repeat five times, and compare with the IFR's set
+   deviation (cross-check on the IFR's own deviation meter).
+   - Input levels: -20, -30, -40 and -50 dBm (the skirt in dB should not depend on the level,
+     but RSSI steps, noise and the chip's AGC might).
+   - RBW: 10, 30 and 100 kHz (if offered in zero span), with the operating point chosen for each.
+   - Deviation: 1, 2.5 and 5 kHz, 1 kHz tone; once 3 kHz tone at 2.5 kHz.
+   Record the mean and the spread of the five readings. Accuracy is the worst mean error plus the
+   spread over the combinations a feature would use. A live deviation feature is considered only
+   if that accuracy is useful (to be decided together after the results).
+
+| Level | RBW | Set dev. | 5 readings (kHz) | Mean | Spread | Error vs IFR |
+|---|---|---|---|---|---|---|
+| -30 dBm | 30 kHz | 2.5 kHz | | | | |
+| -30 dBm | 30 kHz | 5 kHz | | | | |
+| -30 dBm | 10 kHz | 2.5 kHz | | | | |
+| -20 dBm | 30 kHz | 2.5 kHz | | | | |
+| -40 dBm | 30 kHz | 2.5 kHz | | | | |
+| -50 dBm | 30 kHz | 2.5 kHz | | | | |
+| -30 dBm | 100 kHz | 5 kHz | | | | |
+| -30 dBm | 30 kHz | 1 kHz | | | | |
+
 ### 4. CTCSS by slope detection
 
 Operating point as in 3 (RBW 10 kHz is likely better: steeper skirt, the CTCSS deviation is only
@@ -143,4 +167,5 @@ lines match within about 1 dB, a Bessel line fit can give deviation to a few per
 
 ## Results
 
-To be filled in after the 0.7.1 regression test.
+Order: the 0.7.1 regression test first, then the five experiments one at a time, each reviewed
+before the next. No feature is implemented before the results are reviewed.
