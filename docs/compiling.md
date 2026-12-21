@@ -181,3 +181,18 @@ real measure, to be taken by Tom before and after changes.
 Plus two `make` warnings on every run: upstream's Makefile overrides the `clean` recipe of
 ChibiOS's `rules.mk`. Harmless. None of these will be fixed by us (upstream code); new warnings
 in our own code are not accepted.
+
+## If flashing fails halfway (black screen)
+
+Happened on 2026-12-21: tinySA-App lost the USB connection ("no status from the bootloader") and the
+tinySA stayed black and silent on USB. It was recovered by flashing again. The bootloader (DFU) is in
+the ROM of the chip, so a failed update cannot damage it. tinySA-App erases only the pages the
+firmware needs, below the calibration and settings at 0x0803C000.
+
+1. Close tinySA-App, switch the tinySA off, unplug USB.
+2. Press and hold the jog button, switch on, let go. The screen stays black: it is in DFU mode.
+3. Connect USB directly, if possible to another port. Windows shows "STM32 BOOTLOADER", no COM port.
+4. Start tinySA-App, flash the file with verify on, then Leave DFU or switch off and on.
+
+If it fails again: another cable, or an old USB 2.0 hub in between (advice of the tinySA wiki).
+Never use "full chip erase" / "mass erase": it deletes the calibration and the attenuator profiles.
