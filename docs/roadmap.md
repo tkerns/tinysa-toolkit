@@ -35,7 +35,7 @@ Status levels, each one includes the ones before it:
 | Adjacent channel power | | Planned | upstream MEASURE > CHANNEL POWER (M_CP) as a Toolkit page; about 1.2-1.8 KB |
 | Simplified RF generator | 0.7.0 | Bench-tested | the Receiver Test page without MARK: frequency, level at the radio, CW / FM 3k / FM 1.5k / AM 30%, explicit RF ON. All four presets give recognizable signals; frequency +40-60 Hz at 146.520 MHz; FM deviation unsteady with 9-12 % distortion, CW 270 Hz residual deviation, AM 30 % reads 24-26 % (same behavior with the classic generator). Open: level and modulation accuracy |
 | Better touch navigation (tile interface) | | Planned | decided after more use of the form rows |
-| Startup & Session Memory | | Planned | startup screen Toolkit Home (default), Classic or Last Tool; each tool keeps its settings in RAM between tools; last tool and its settings kept across power cycles. Never restored: RF on, results, a distortion check. Design in the section below (RTC backup registers, no flash writes); about 0.8-1.1 KB flash, about 20 B RAM |
+| Startup & Session Memory | 0.8.0 | Implemented | startup screen Toolkit Home (default), Classic or Last Tool ("Start with" row on the home screen); each tool keeps its settings between tools; last tool and its settings kept across power cycles in the RTC backup registers, no flash writes. RF always starts off. Never restored: RF on, results, HOLD, a distortion check, EXT GAIN. +1,096 B flash, +24 B RAM. To bench-test: checklist in the section below. **Physical verification of RF off at startup is pending** (checklist items 4 and 5, on the IFR); until then RF startup safety rests on code review only |
 
 ## Flash budget (after 0.7.0, audit of 2026-12-20)
 
@@ -48,42 +48,49 @@ After the 0.7.1 optimization: 237,308 B used, 8,452 B free, **3,332 B spendable*
 5 KiB reserve. The savings were 764 B, not the 1.3-2 KB estimated: the labels were already
 table-driven and small helpers do not pay at `-Og`. Further savings would mean shorter texts
 (excluded for safety warnings) or removing features.
+
+After 0.8.0 (Startup & Session Memory, +1,096 B): 238,404 B used, 7,356 B free, **2,236 B
+spendable** above the 5 KiB reserve.
 Compiler options give nothing safe: `-falign-functions=16` has no effect at `-Og`, `-Os` for the
 Toolkit code alone saves 8 B, LTO or other flags would change upstream's RF timing and the
 reproducible build.
 
-## Startup & Session Memory (proposed design, not implemented)
+## Startup & Session Memory (0.8.0, implemented)
 
-Revised: everything that survives a power cycle goes in the RTC backup registers, nothing in
-flash. The attenuator profile page and its format stay as they are.
+Everything that survives a power cycle is in the RTC backup registers, nothing in flash. The
+attenuator profile page and its format are unchanged.
 
-1. **Session memory** (RAM): each tool keeps its own settings between tools: Harmonic Check and
-   Spectral Purity their own carrier frequency, Signal Hunt its NARROW frequency (now forgotten)
-   besides mode, span, band and tone (already kept), Receiver Test frequency, modulation and step
-   (already kept). A remembered frequency starts a fresh measurement, never shows old results.
-2. **RTC backup registers**, battery-backed RAM in the STM32: upstream's SAVE SETTINGS uses 6 of
-   the 16 (24 B); the Toolkit would use the next 10 (40 B) with a magic number, a version and a
-   checksum, and a build check against upstream's `USED_BACKUP_SIZE` / `MAX_BACKUP_SIZE`. They
-   hold the **startup preference** (Toolkit Home, Classic, Last Tool), the last tool, its band,
-   the frequencies above (32 bit, 100 Hz steps), Signal Hunt mode bits and range, and Receiver
-   Test modulation, step and level. Writing them costs no flash wear, so they are kept up to date
-   while a tool runs; no "save at switch-off" is needed (the tinySA cannot detect it anyway).
-   Lost backup memory (wrong magic or checksum) means: Toolkit Home, defaults.
+1. **Session memory** (RAM, while the tinySA is on): Harmonic Check, Spectral Purity and Signal
+   Hunt NARROW each remember their own carrier frequency (typed, confirmed with USE THIS, or
+   tracked) and start a fresh measurement there on entry, never with old results. Signal Hunt
+   keeps mode, span, band and tone; Receiver Test keeps frequency, modulation, step and now also
+   its generator output level (first time -73 dBm); Spectral Purity keeps its span; Band Scan its
+   band.
+2. **RTC backup registers** (battery-backed, 8 of the 16; upstream's SAVE SETTINGS uses the first
+   6): a 32 B block with a magic number and a checksum, and a build check against upstream's
+   `USED_BACKUP_SIZE` / `MAX_BACKUP_SIZE`. It holds the startup preference, the last tool, the
+   band, the three remembered frequencies and the Receiver Test frequency (100 Hz steps), the
+   Signal Hunt BROAD range (kHz), the Receiver Test level (0.1 dB), and spans, modes,
+   modulation and step as bits. It is rewritten on every pass while a Toolkit page runs, and when
+   a band or the preference is chosen: no flash wear, nothing to do at switch-off.
+3. **Startup preference**: the "Start with:" row on the home screen cycles Toolkit Home
+   (default), Classic analyzer and Last tool. Lost backup memory (wrong magic or checksum): Toolkit
+   Home with defaults.
 
-**RF at startup.** From `main.c`: `setup_sa()` puts the radio chips in receive mode; the startup
-preset (`caldata_recall(0)`) and upstream's backup restore only change `setting`; the hardware
-follows `setting` only in `sweep()`, in the sweep thread, which is created after both
-(`chThdCreateStatic(waThread1, ...)`). So nothing can transmit before that point. One upstream
-case does start with RF on today: a startup preset saved in generator mode with RF on, and the
-backup naming the same mode (`set_mode()` returns early, `reset_settings()` with its mute is
-skipped, the preset's `mute = false` stays). The Toolkit hook goes in `main.c` just before the
-sweep thread is created, inside `#ifdef TOOLKIT_VERSION`: it sets `setting.mute = true` first,
-whatever the startup screen (Classic included), then opens Toolkit Home, leaves the classic
-screen, or opens the last tool through its normal entry (RF off, EXTERNAL GAIN cleared, a fresh
-measurement). RF therefore starts OFF in every case, before the first sweep.
+**RF at startup.** `setup_sa()` puts the radio chips in receive mode; the startup preset
+(`caldata_recall(0)`) and upstream's backup restore only change `setting`; `set_level()` and
+the other setters do too. The hardware follows `setting` only in `sweep()`, in the sweep thread.
+`toolkit_startup()` runs in `main.c` just before that thread is created (a hook inside `#ifdef
+TOOLKIT_VERSION`), and its first statement is `setting.mute = true`, for every startup screen,
+Classic included. So RF is off before the first sweep in every case, also for a startup preset
+saved with the generator on and restored in the same mode (where upstream's `set_mode()` returns
+early and skips its own mute). For Toolkit Home and Last tool, generator mode is left
+(`set_mode(M_LOW)`, as the TOOLKIT button does) and EXTERNAL GAIN is cleared; the last tool opens
+through its normal entry (Receiver Test: RF off, explicit RF ON needed). With Classic the classic
+screen comes up as upstream left it, with RF off.
 
-Never restored: RF output on, measurement results, a distortion check, HOLD, EXT GAIN or an
-attenuator profile (the pages clear EXT GAIN on entry), RF Calculator values.
+Never restored: RF output on, measurement results, HOLD, a distortion check (its attenuation
+state is not stored), EXT GAIN or an attenuator profile, RF Calculator values.
 
 Limitations:
 - The backup registers keep their content only while the battery powers the RTC domain: a flat
@@ -91,17 +98,42 @@ Limitations:
   loses upstream's SAVE SETTINGS.
 - ChibiOS resets the backup domain at startup if the configured RTC clock source differs from
   the one running (`hal_lld_backup_domain_init()`): not expected between our builds (same
-  `mcuconf.h`), possible with a firmware that selects another source.
-- With upstream's SAVE SETTINGS off the last tool is not restored (the preference still is).
-- PRESET > LOAD DEFAULTS (clear) clears only upstream's registers.
-- Retention through power-off and a firmware update follows from the hardware and the code
-  (a reset or a flash write does not touch the backup domain), to be confirmed on the device:
-  experiment 6 in `docs/hardware-experiments.md`.
+  `mcuconf.h`), possible after a firmware that selects another source.
+- With upstream's SAVE SETTINGS off the tool settings and the last tool are not restored (the
+  preference still is): Last tool then starts at Toolkit Home.
+- PRESET > LOAD DEFAULTS clears only upstream's registers; the reset at startup (`reset_state`)
+  ignores the Toolkit block.
+- A remembered frequency that is out of range at startup (for example ULTRA switched off since)
+  gives the usual out-of-range message, and 23 cm with ULTRA off its "Needs ULTRA mode" message;
+  the page then waits for a frequency. Each message holds the startup for 3 s.
+- The values are saved while a page runs, not at the moment of switch-off: a change made in the
+  last instant before switching off may be lost.
+- Retention through power-off and a firmware update follows from the hardware and the code, to be
+  confirmed on the device: experiment 6 in `docs/hardware-experiments.md` and the checklist below.
 
-Cost estimate (revised): about 0.8-1.1 KB flash (backup pack/unpack/checksum 0.35-0.45 KB,
-startup hook and last-tool restore 0.2-0.3 KB, preference row 0.1 KB, session memory
-0.15-0.2 KB) and about 20 B RAM, out of the 3,332 B spendable. It still competes with FM
-deviation and CTCSS for that space.
+**Pending:** the RF startup safety above is established from the code only. Physical
+verification on the IFR (checklist items 4 and 5) has not been done yet.
+
+Bench checklist (0.8.0):
+1. First start after the update (backup block still empty): Toolkit Home.
+2. "Start with" cycles Toolkit Home, Classic analyzer, Last tool; each one survives a power off
+   and on.
+3. Last tool: for each of Band Scan (2 m), Harmonic Check, Spectral Purity (2 MHz span), Signal
+   Hunt NARROW (zero span, tone on), Signal Hunt BROAD (custom range), Receiver Test (FM 1.5k,
+   step 3 dB, level -100 dBm): switch off and on; the tool opens with those settings, a fresh
+   measurement, no old results, no HOLD.
+4. RF at startup, checked on the IFR: Receiver Test with RF ON, switch off and on: RF is OFF, the
+   level is remembered. Classic generator (MODE > Low output) with RF ON, Start with Classic,
+   switch off and on: generator screen with RF OFF.
+5. Startup preset saved in generator mode with RF ON (PRESET > SAVE as startup, if Tom wants to
+   try it; it changes no calibration): RF is OFF at startup with every preference.
+6. EXT GAIN: set an attenuator profile in Harmonic Check, switch off and on with Last tool: EXT
+   GAIN is 0 and no profile is named.
+7. Session memory without power cycle: Harmonic Check at 146.52, Spectral Purity at 446.0,
+   Signal Hunt at 144.2: going between them, each comes back at its own frequency.
+8. SAVE SETTINGS off (CONFIG): Last tool starts at Toolkit Home; the preference is kept.
+9. Classic analyzer unchanged: the 14 self tests, tinySA-App, the USB `menu` command indices.
+10. Experiment 6 (backup retention: power off 1 min, 1 h, USB connected, firmware update).
 
 ## Hardware limits for FM and CTCSS
 

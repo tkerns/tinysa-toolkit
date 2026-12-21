@@ -23,7 +23,11 @@ original spectrum analyzer functionality accessible.
   `toolkit-v0.6.0`), bench tested by Tom against the IFR 1600.
 - Milestone 8 (done 2026-12-20): Receiver Test (receiver sensitivity and RF generator), toolkit 0.7.0
   (tag `toolkit-v0.7.0`), bench tested by Tom against the IFR 1600; level and modulation accuracy open.
-- Next: Toolkit-wide flash optimization audit, then the remaining features.
+- 0.7.1 (f8e8dff): flash optimization, kept as the regression reference; its RF regression tests
+  are deferred.
+- Milestone 9 (in progress): Startup & Session Memory, toolkit 0.8.0 (RTC backup registers).
+- Next: the 0.7.1/0.8.0 regression tests and the hardware experiments
+  (`docs/hardware-experiments.md`), then FM deviation and CTCSS (pending).
 - Flash goal: at least 5 KB free at project completion.
 - `docs/roadmap.md` is the canonical feature checklist (Planned / Implemented / Bench-tested /
   Validated): update it with every milestone and every test Tom reports.
@@ -131,6 +135,7 @@ a `.bin`/`.hex` byte-identical to the official `tinySA4_v1.4-354-gd17726a` relea
   (+736 B), 10.8 KB free, .data +8 B (heap 4,528 B).
 - Toolkit 0.7.0 (Receiver Test): 238,072 B flash (+3,416 B), 7.5 KB free, .data +56 B (heap 4,472 B).
 - Toolkit 0.7.1 (flash optimization, no functional change): 237,308 B flash (-764 B), 8.3 KB free, RAM unchanged.
+- Toolkit 0.8.0 (Startup & Session Memory): 238,404 B flash (+1,096 B), 7.2 KB free, +24 B RAM (heap 4,448 B).
 Report the flash/RAM/stack delta of every change against this baseline.
 
 ## Upstream code facts worth knowing
@@ -139,7 +144,8 @@ Report the flash/RAM/stack delta of every change against this baseline.
   upstream files stay minimal and inside `#ifdef TOOLKIT_VERSION`. Full-screen Toolkit pages use
   `isFullScreenMode()` (ui.c) and the `toolkit_process()` call in the sweep loop (main.c).
   The Signal Hunt tone uses a hook in `sweep()` (sa_core.c): audio stays in PWM mode while
-  `toolkit_tone` is set.
+  `toolkit_tone` is set. `toolkit_startup()` (main.c, before the sweep thread is created) switches
+  RF off and opens the startup screen; the Toolkit uses RTC backup registers 6-13 after upstream's.
   Text on such pages: the 10x14 font is proportional (7-14 px), check widths against 400 px. New buttons in existing menus
   go LAST: the USB `menu` command addresses buttons by position.
 - `reset_settings()` (LOAD DEFAULTS) does not reset EXTERNAL GAIN; Toolkit code that loads

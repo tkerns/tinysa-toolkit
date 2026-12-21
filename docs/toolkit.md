@@ -11,7 +11,7 @@ Classic main menu (level 0)          MODE screen
   ... MODE, TOOLKIT  ───────┐          ... Calibration Output, tinySA Toolkit ──┐
                             v                                                   v
                  Toolkit home (level 1, full screen)
-                   tinySA Toolkit 0.7.0
+                   tinySA Toolkit 0.8.0
                    Band Scan  >
                    Harmonic Check  >             -> Harmonic Check (below)
                    Spectral Purity >             -> Spectral Purity (below)
@@ -19,6 +19,8 @@ Classic main menu (level 0)          MODE screen
                    Attenuator Profiles >         -> Attenuator Profiles (below)
                    Signal Hunt     >             -> Signal Hunt (below)
                    Receiver Test   >             -> Receiver Test (below)
+                   Start with: Toolkit Home      -> cycles Toolkit Home, Classic analyzer,
+                                                    Last tool (Startup & Session Memory, below)
                    < Classic analyzer            -> classic main menu
                             |
                  BANDS (receive only; also BAND in Signal Hunt BROAD)
@@ -582,6 +584,47 @@ rest of its line or column is cleared (`hc_put()`), big numbers are right-aligne
 stay in place (`hc_big()`), the bars are drawn in pieces so each pixel is written once, and a
 re-centring setup does not ask for a full redraw (`hc_quiet()`). Clearing first and drawing then
 showed each value empty for a moment: that was the flicker.
+
+## Startup & Session Memory
+
+The tinySA starts in Toolkit Home by default. The "Start with:" row on the home screen cycles
+the startup screen: Toolkit Home, Classic analyzer (upstream's screen) or Last tool (the tool
+last opened, with its settings). Each tool also keeps its settings while you go between tools:
+Harmonic Check, Spectral Purity and Signal Hunt NARROW their own carrier frequency, Receiver Test
+its frequency, modulation, step and generator level, Signal Hunt its mode, span and range,
+Spectral Purity its span, Band Scan its band. A remembered frequency starts a fresh
+measurement, never shows old results.
+
+Storage: the RTC backup registers, a small battery-backed RAM in the STM32 (16 words; upstream's
+SAVE SETTINGS uses 6, the Toolkit 8). No flash is written, so updating them every pass costs
+nothing. A checksum and a magic number guard them; if they are lost (battery), the tinySA starts
+in Toolkit Home with defaults.
+
+RF at startup: `toolkit_startup()` (main.c hook, before the sweep thread starts) switches RF off
+first, for every startup screen including Classic. Before that point nothing reaches the
+hardware: the radio chips were put in receive mode by `setup_sa()` and only `sweep()` applies
+the settings. Never restored: RF on, results, HOLD, a distortion check, EXT GAIN or a profile.
+
+Limits and the bench checklist: `docs/roadmap.md`, section Startup & Session Memory.
+
+How it works, for learning: the backup block is a C `union` of 8 `uint32_t` words and a `struct`
+of the fields, so the same 32 bytes can be filled field by field and then copied word by word to
+the registers (`TK_BK_REG[i]`, a `volatile` pointer: the compiler must really write each
+register, not keep the value in a CPU register or drop "unused" writes). A `typedef char
+tk_bk_assert[cond ? 1 : -1]` makes the build fail if the block is not 32 bytes or does not fit
+after upstream's registers: an array of size -1 is a compile error, a cheap static assert.
+
+## Resources (0.8.0 Startup & Session Memory, against 0.7.1)
+
+Flash +1,096 B (238,404 B in all, 7.2 KB still free; 2,236 B above the 5 KiB reserve), a little
+above the 1 KB target: `toolkit_startup()` 536 B (reading and checking the block, restoring the
+settings, opening the tool), `tk_bk_save()` 276 B, the preference row 60 B plus texts, the band
+name lookup for a restored BROAD range 56 B, the rest the entry changes. RAM +24 B (`tk_mem`,
+preference, last tool; heap 4,448 B). Stack: `toolkit_startup()` runs on the main thread (main 48
++ toolkit_startup 56 + a tool entry and the menu drawing, about 450-550 B estimated, of 1,152 B);
+`tk_bk_save()` 48 B inside `toolkit_process()` (216 B), sweep thread deepest path unchanged at
+about 550 B of 1,224 B. Upstream: one hook in `main.c` before the sweep thread is created, inside
+`#ifdef TOOLKIT_VERSION`. No new warnings.
 
 ## Resources (0.7.1 flash optimization, against 0.7.0)
 

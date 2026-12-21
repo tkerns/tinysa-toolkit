@@ -215,6 +215,7 @@ void shell_run_pending(bool ui_wait)
 
 #ifdef TOOLKIT_VERSION
 void toolkit_process(bool completed);    // toolkit.c, included by ui.c
+void toolkit_startup(bool reset);        // toolkit.c: RF off, then the startup screen
 #endif
 
 static THD_FUNCTION(Thread1, arg)
@@ -3876,6 +3877,9 @@ int main(void)
     DAC->DHR12R2 = config.dac_value; // Setup DAC: CH2 value
   #endif
 
+#ifdef TOOLKIT_VERSION
+  toolkit_startup(reset_state);           // before the sweep thread: RF off, startup screen
+#endif
   chThdCreateStatic(waThread1, sizeof(waThread1), NORMALPRIO-1, Thread1, NULL);
 
 

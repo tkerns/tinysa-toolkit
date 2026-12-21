@@ -69,6 +69,15 @@ static const toolkit_band_t toolkit_bands[] = {
 
 static uint8_t toolkit_band = TB_2M;  // the band last selected, for the side menu title
 
+// Session memory: the tool last opened and each page's carrier frequency, kept while the tinySA
+// is on, and in the RTC backup registers across power cycles (tk_bk_save()).
+enum { TK_T_NONE, TK_T_BAND, TK_T_HARM, TK_T_PUR, TK_T_HUNT, TK_T_RX };
+enum { TK_START_HOME, TK_START_CLASSIC, TK_START_LAST };
+static uint8_t tk_last;                   // TK_T_...
+static uint8_t tk_start;                  // startup screen preference, TK_START_...
+static uint32_t tk_mem[3];                // 100 Hz units (as stored), 0: none. Harmonic Check, Spectral Purity, Signal Hunt NARROW
+static void    tk_bk_save(void);
+
 // Go to a menu at a given level of the menu stack, as menu_push_submenu() and menu_move_back() do
 // for one level. Used to jump to the Toolkit home (level 1) or the classic main menu (level 0).
 static void toolkit_goto(int level, const menuitem_t *menu)
@@ -114,6 +123,8 @@ static void toolkit_band_scan(int band_index)
   set_sweep_frequency(ST_START, band->start_khz * (freq_t)1000);
   set_sweep_frequency(ST_STOP, band->stop_khz * (freq_t)1000);
   toolkit_band = band_index;
+  tk_last = TK_T_BAND;
+  tk_bk_save();
 
   // Put the Band Scan side menu on the stack, then close the menu: the sweep shows full screen,
   // and a touch or a jog press opens the side menu (ui_process_touch() opens the menu stack top).
@@ -448,7 +459,7 @@ static struct {
   float    gain, level;                   // seen: EXT GAIN, generator output level
   float    mark[RX_RESULTS];              // results: nominal dBm at the radio
   const char *note;                       // why the results were cleared
-} rx = { .f = 146520000U, .mod = 1 };
+} rx = { .f = 146520000U, .mod = 1, .level = -73.0f };
 
 static void rx_draw(void);
 static void rx_check(void);
@@ -1049,6 +1060,7 @@ static void hc_measure(freq_t f0)
     hc_out_of_range();
     return;
   }
+  tk_mem[sh.on ? 2 : sp.on] = (uint32_t)(f0 / 100);   // typed, confirmed or tracked: this page's frequency
   if (sh.on) {
     sh_narrow(f0);
     return;
@@ -1866,6 +1878,7 @@ void toolkit_process(bool completed)
 {
   if (hc.state == HC_OFF || (sweep_mode & SWEEP_SELFTEST))
     return;
+  tk_bk_save();                           // RTC backup registers: cheap, no flash wear
   if (rx.on)
     rx_check();                           // every pass: the generator settings, the way out
   else if (completed)
@@ -1929,7 +1942,12 @@ static UI_FUNCTION_CALLBACK(menu_toolkit_harm_cb)
   set_external_gain(0.0);
   hc.msg = NULL;
   hc.shown = false;
-  hc_set_state(HC_START);
+  tk_last = data ? TK_T_PUR : TK_T_HARM;
+  if (tk_mem[data])                       // remembered: a fresh measurement there, no old results
+    hc_measure(tk_mem[data] * (freq_t)100);
+  else
+    hc_set_state(HC_START);
+  tk_bk_save();
   toolkit_goto(2, menu_toolkit_harm);
 }
 
@@ -2103,9 +2121,11 @@ static UI_FUNCTION_CALLBACK(menu_toolkit_hunt_cb)
   sp.on = false;
   hc_defaults();
   set_external_gain(0.0);
-  hc.f0 = 0;
+  hc.f0 = tk_mem[2] * (freq_t)100;        // NARROW: the remembered frequency (0: none)
   hc.shown = false;
+  tk_last = TK_T_HUNT;
   sh_restart();
+  tk_bk_save();
   toolkit_goto(2, menu_toolkit_hunt);
 }
 
@@ -2439,13 +2459,15 @@ static UI_FUNCTION_CALLBACK(menu_toolkit_rx_cb)
   set_external_gain(0.0);
   set_sweep_frequency(ST_CW, rx.f);
   rx_mod_apply();
-  set_level(-73.0f);
+  set_level(rx.level);                    // the last generator output level (first: -73 dBm, S9)
   rx.on = true;
   rx.have = 0;
   rx.note = NULL;
   rx_seen();
   hc.shown = false;
   hc_set_state(HC_MEASURE);
+  tk_last = TK_T_RX;
+  tk_bk_save();
   toolkit_goto(2, menu_toolkit_rx);
 }
 
@@ -2717,6 +2739,127 @@ static const menuitem_t menu_tkp_pick[] = {
   { MT_FORM | MT_NONE, 0, NULL, NULL }
 };
 
+// ---- Startup and the RTC backup registers ------------------------------------------------------
+// The STM32 has 16 backup registers in its RTC domain: RAM kept by the battery while the tinySA
+// is switched off. Upstream's SAVE SETTINGS uses the first USED_BACKUP_SIZE (6); the Toolkit uses
+// the 8 after them. Writing them wears nothing out, so they are rewritten on every pass while a
+// Toolkit page runs: there is no "save at switch-off" (the tinySA cannot see it coming). Never
+// stored: RF on, results, HOLD, a distortion check, EXT GAIN.
+#define TK_BK_MAGIC   0xB1                // changes with the layout: an old layout is ignored
+
+typedef union {
+  uint32_t w[8];
+  struct {
+    uint32_t f[3];                        // tk_mem[] in 100 Hz
+    uint32_t rx_f;                        // Receiver Test frequency, 100 Hz
+    uint32_t sh_start_khz, sh_stop_khz;   // Signal Hunt BROAD range
+    int16_t  rx_level_x10;                // Receiver Test generator output level, 0.1 dB
+    uint8_t  magic, start, tool, band;
+    uint8_t  bits;                        // sp.span 0-1, sh.broad 2, sh.zero 3, rx.mod 4-5, rx.step 6-7
+    uint8_t  checksum;                    // last byte, over the bytes before it
+  } d;
+} tk_bk_t;
+typedef char tk_bk_assert[sizeof(tk_bk_t) == 32 && USED_BACKUP_SIZE + 8 <= MAX_BACKUP_SIZE ? 1 : -1];
+
+#define TK_BK_REG     ((volatile uint32_t *)&backup + USED_BACKUP_SIZE)
+
+static uint8_t tk_bk_sum(const tk_bk_t *b)
+{
+  uint8_t c = 0xA5;
+  for (unsigned i = 0; i < sizeof *b - 1; i++)
+    c = (uint8_t)((c << 1 | c >> 7) ^ ((const uint8_t *)b)[i]);   // rotate and xor
+  return c;
+}
+
+static void tk_bk_save(void)
+{
+  tk_bk_t b;
+  for (int k = 0; k < 3; k++)
+    b.d.f[k] = tk_mem[k];
+  b.d.rx_f = (uint32_t)(rx.f / 100);
+  b.d.sh_start_khz = (uint32_t)(sh.bstart / 1000);
+  b.d.sh_stop_khz = (uint32_t)(sh.bstop / 1000);
+  b.d.rx_level_x10 = (int16_t)(rx.level * 10.0f);
+  b.d.magic = TK_BK_MAGIC;
+  b.d.start = tk_start;
+  b.d.tool = tk_last;
+  b.d.band = toolkit_band;
+  b.d.bits = sp.span | sh.broad << 2 | sh.zero << 3 | rx.mod << 4 | rx.step << 6;
+  b.d.checksum = tk_bk_sum(&b);
+  for (int i = 0; i < 8; i++)
+    TK_BK_REG[i] = b.w[i];
+}
+
+// Called once by main() before the sweep thread starts, so before anything reaches the hardware:
+// setup_sa() left the radio receiving, and only sweep() makes the hardware follow setting.
+void toolkit_startup(bool reset)
+{
+  // RF off first, whatever follows (Classic included): a startup preset saved with the generator
+  // on, restored in the same mode by upstream's SAVE SETTINGS, would otherwise transmit.
+  setting.mute = true;
+  tk_bk_t b;
+  for (int i = 0; i < 8; i++)
+    b.w[i] = TK_BK_REG[i];
+  const bool ok = !reset && b.d.magic == TK_BK_MAGIC && b.d.checksum == tk_bk_sum(&b);
+  if (ok)
+    tk_start = b.d.start % 3;
+  if (tk_start == TK_START_CLASSIC)
+    return;                               // the classic screen, as upstream left it
+  int tool = TK_T_NONE;
+  if (ok && !(config._mode & _MODE_DONT_SAVE_STATE)) {   // upstream's SAVE SETTINGS rules both
+    for (int k = 0; k < 3; k++)
+      tk_mem[k] = b.d.f[k];
+    if (b.d.rx_f)
+      rx.f = b.d.rx_f * (freq_t)100;
+    rx.level = b.d.rx_level_x10 / 10.0f;
+    if (b.d.sh_start_khz < b.d.sh_stop_khz) {
+      sh.bstart = b.d.sh_start_khz * (freq_t)1000;
+      sh.bstop = b.d.sh_stop_khz * (freq_t)1000;
+      sh.name = "Custom";
+      for (int k = 0; k <= TB_AIR; k++)   // a band range gets its band's name back
+        if (toolkit_bands[k].start_khz == b.d.sh_start_khz && toolkit_bands[k].stop_khz == b.d.sh_stop_khz)
+          sh.name = toolkit_bands[k].name;
+    }
+    if (b.d.band <= TB_AIR)
+      toolkit_band = b.d.band;
+    sp.span = (b.d.bits & 3) % 3;
+    sh.broad = (b.d.bits >> 2) & 1;
+    sh.zero = (b.d.bits >> 3) & 1;
+    rx.mod = (b.d.bits >> 4) & 3;
+    rx.step = (b.d.bits >> 6) % 3;
+    tk_last = b.d.tool;
+    if (tk_start == TK_START_LAST)
+      tool = tk_last;
+  }
+  if (MODE_OUTPUT(setting.mode))          // as the TOOLKIT button: no generator mode underneath
+    set_mode(M_LOW);
+  set_external_gain(0.0);                 // the Toolkit never starts with an EXT GAIN correction
+  toolkit_goto(1, menu_toolkit);
+  switch (tool) {                         // each tool's own entry: RF off, fresh measurement
+  case TK_T_BAND: toolkit_band_scan(toolkit_band); break;
+  case TK_T_HARM:
+  case TK_T_PUR:  menu_toolkit_harm_cb(0, tool == TK_T_PUR); break;
+  case TK_T_HUNT: menu_toolkit_hunt_cb(0, 0); break;
+  case TK_T_RX:   menu_toolkit_rx_cb(0, 0); break;
+  }
+}
+
+// Home screen row: the startup screen, cycled by a touch, kept in the backup registers.
+static UI_FUNCTION_ADV_CALLBACK(menu_tk_start_acb)
+{
+  (void)item;
+  (void)data;
+  static const char * const label[] = { "Start with: Toolkit Home", "Start with: Classic analyzer",
+                                        "Start with: Last tool" };
+  if (b) {
+    tk_label(b, label[tk_start]);
+    return;
+  }
+  tk_start = (tk_start + 1) % 3;
+  tk_bk_save();
+  draw_menu();
+}
+
 // ---- Menus -----------------------------------------------------------------------------------
 // Form screens hold at most 10 rows (LCD_HEIGHT/10 = 32 pixels each), the title and BACK included.
 
@@ -2765,8 +2908,8 @@ static const menuitem_t menu_toolkit_bands[] = {
   { MT_FORM | MT_NONE,    0, NULL, menu_back }
 };
 
-// Home screen. New tools are added as rows here (at most 8 tools besides the title and BACK; more
-// tools go into group submenus as the bands do).
+// Home screen. New tools are added as rows here (at most 7 tools besides the title, the startup
+// row and BACK: 10 rows fill the screen; more tools go into group submenus as the bands do).
 static const menuitem_t menu_toolkit[] = {
   { MT_FORM | MT_TITLE,   0, "tinySA Toolkit " TOOLKIT_VERSION, NULL },
   { MT_FORM | MT_SUBMENU, 0, "Band Scan       "S_RARROW, menu_toolkit_bands },
@@ -2776,6 +2919,7 @@ static const menuitem_t menu_toolkit[] = {
   { MT_FORM | MT_CALLBACK, 0, "Attenuator Profiles "S_RARROW, menu_tkp_open_cb },
   { MT_FORM | MT_CALLBACK, 0, "Signal Hunt     "S_RARROW, menu_toolkit_hunt_cb },
   { MT_FORM | MT_CALLBACK, 0, "Receiver Test   "S_RARROW, menu_toolkit_rx_cb },
+  { MT_FORM | MT_ADV_CALLBACK, 0, MT_CUSTOM_LABEL, menu_tk_start_acb },
   { MT_FORM | MT_CANCEL,  0, S_LARROW" Classic analyzer", NULL },
   { MT_FORM | MT_NONE,    0, NULL, NULL }  // sentinel
 };
