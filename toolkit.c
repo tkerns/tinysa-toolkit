@@ -34,9 +34,8 @@
 
 typedef struct {
   const char *name;           // shown on the button and in the side menu title
-  const char *range;          // shown on the button
-  freq_t start;               // Hz
-  freq_t stop;                // Hz
+  uint32_t start_khz;         // kHz: every band edge is a whole kHz, and 32 bits instead of the
+  uint32_t stop_khz;          // Ultra's 64 bit freq_t halve the table; the button text is made from them
 } toolkit_band_t;
 
 enum {                        // index into toolkit_bands[], used as the menu "data" value
@@ -46,26 +45,26 @@ enum {                        // index into toolkit_bands[], used as the menu "d
 };
 
 static const toolkit_band_t toolkit_bands[] = {
-  [TB_HF_ALL] = { "All HF",   "1.8 - 30 MHz",          1800000,   30000000 },
-  [TB_160M]   = { "160m",     "1.8 - 2.0 MHz",         1800000,    2000000 },
-  [TB_80M]    = { "80m",      "3.5 - 4.0 MHz",         3500000,    4000000 },
-  [TB_60M]    = { "60m",      "5.33 - 5.41 MHz",       5330000,    5410000 },  // 5.3515-5.3665 band + old channels
-  [TB_40M]    = { "40m",      "7.0 - 7.3 MHz",         7000000,    7300000 },
-  [TB_30M]    = { "30m",      "10.1 - 10.15 MHz",     10100000,   10150000 },
-  [TB_20M]    = { "20m",      "14.0 - 14.35 MHz",     14000000,   14350000 },
-  [TB_17M]    = { "17m",      "18.068 - 18.168 MHz",  18068000,   18168000 },
-  [TB_15M]    = { "15m",      "21.0 - 21.45 MHz",     21000000,   21450000 },
-  [TB_12M]    = { "12m",      "24.89 - 24.99 MHz",    24890000,   24990000 },
-  [TB_10M]    = { "10m",      "28.0 - 29.7 MHz",      28000000,   29700000 },
-  [TB_6M]     = { "6m",       "50 - 54 MHz",          50000000,   54000000 },
-  [TB_2M]     = { "2m",       "144 - 148 MHz",       144000000,  148000000 },
-  [TB_125CM]  = { "1.25m",    "222 - 225 MHz",       222000000,  225000000 },
-  [TB_70CM]   = { "70cm",     "420 - 450 MHz",       420000000,  450000000 },
-  [TB_23CM]   = { "23cm",     "1240 - 1300 MHz",    1240000000, 1300000000 },  // needs ULTRA mode
-  [TB_MARINE] = { "Marine",   "156.0 - 162.05 MHz",  156000000,  162050000 },  // ch 1A 156.050 .. AIS2 162.025
-  [TB_NOAA]   = { "NOAA WX",  "162.375 - 162.575",   162375000,  162575000 },  // 7 ch 162.400 .. 162.550
-  [TB_GMRS]   = { "GMRS",     "462.5 - 467.75 MHz",  462500000,  467750000 },  // 462.550-.725 and 467.550-.725
-  [TB_AIR]    = { "Air (AM)", "118 - 137 MHz",       118000000,  137000000 },  // 118.000 .. 136.975 voice
+  [TB_HF_ALL] = { "All HF",      1800,   30000 },
+  [TB_160M]   = { "160m",        1800,    2000 },
+  [TB_80M]    = { "80m",         3500,    4000 },
+  [TB_60M]    = { "60m",         5330,    5410 },  // 5.3515-5.3665 band + old channels
+  [TB_40M]    = { "40m",         7000,    7300 },
+  [TB_30M]    = { "30m",        10100,   10150 },
+  [TB_20M]    = { "20m",        14000,   14350 },
+  [TB_17M]    = { "17m",        18068,   18168 },
+  [TB_15M]    = { "15m",        21000,   21450 },
+  [TB_12M]    = { "12m",        24890,   24990 },
+  [TB_10M]    = { "10m",        28000,   29700 },
+  [TB_6M]     = { "6m",         50000,   54000 },
+  [TB_2M]     = { "2m",        144000,  148000 },
+  [TB_125CM]  = { "1.25m",     222000,  225000 },
+  [TB_70CM]   = { "70cm",      420000,  450000 },
+  [TB_23CM]   = { "23cm",     1240000, 1300000 },  // needs ULTRA mode
+  [TB_MARINE] = { "Marine",    156000,  162050 },  // ch 1A 156.050 .. AIS2 162.025
+  [TB_NOAA]   = { "NOAA WX",   162375,  162575 },  // 7 ch 162.400 .. 162.550
+  [TB_GMRS]   = { "GMRS",      462500,  467750 },  // 462.550-.725 and 467.550-.725
+  [TB_AIR]    = { "Air (AM)",  118000,  137000 },  // 118.000 .. 136.975 voice
 };
 
 static uint8_t toolkit_band = TB_2M;  // the band last selected, for the side menu title
@@ -96,7 +95,7 @@ static void toolkit_band_scan(int band_index)
 
   // Above NORMAL_MAX_FREQ (800 MHz on the Ultra) the low input mode needs ULTRA mode
   // (update_min_max_freq() in sa_core.c). Check first, so nothing changes when it is off.
-  if (!config.ultra && band->stop > NORMAL_MAX_FREQ) {
+  if (!config.ultra && band->stop_khz * (freq_t)1000 > NORMAL_MAX_FREQ) {
     drawMessageBox("Needs ULTRA mode", "CONFIG > MORE > ENABLE ULTRA", 3000);
     return;                             // menu_invoke() redraws the form over the message
   }
@@ -112,8 +111,8 @@ static void toolkit_band_scan(int band_index)
 
   // START first: it moves STOP up when needed, then STOP. Limits come from update_min_max_freq(),
   // called by reset_settings(): with ULTRA on, maxFreq is far above 1300 MHz.
-  set_sweep_frequency(ST_START, band->start);
-  set_sweep_frequency(ST_STOP, band->stop);
+  set_sweep_frequency(ST_START, band->start_khz * (freq_t)1000);
+  set_sweep_frequency(ST_STOP, band->stop_khz * (freq_t)1000);
   toolkit_band = band_index;
 
   // Put the Band Scan side menu on the stack, then close the menu: the sweep shows full screen,
@@ -125,6 +124,34 @@ static void toolkit_band_scan(int band_index)
   selection = -1;
   redraw_request |= REDRAW_AREA | REDRAW_BATTERY | REDRAW_FREQUENCY | REDRAW_CAL_STATUS;
   ui_mode_normal();
+}
+
+// ---- Formatting helpers ----------------------------------------------------------------------
+
+// plot_printf() with one float: C passes a float to a variable argument function as a double,
+// and each call site converted it itself (a call to __aeabi_f2d). Done once here.
+static void tk_f(char *buf, int size, const char *fmt, float v)
+{
+  plot_printf(buf, size, fmt, v);
+}
+
+// kHz as MHz without trailing zeros: 1800 -> "1.8", 144000 -> "144", 18068 -> "18.068".
+// Writes at most 8 characters (and the terminating zero), returns the length.
+static int tk_mhz(char *p, uint32_t khz)
+{
+  int n = plot_printf(p, 9, "%u.%03u", (unsigned)(khz / 1000), (unsigned)(khz % 1000));
+  while (p[n - 1] == '0')
+    n--;
+  if (p[n - 1] == '.')
+    n--;
+  p[n] = 0;
+  return n;
+}
+
+// A fixed button label
+static void tk_label(ui_button_t *b, const char *s)
+{
+  plot_printf(b->text, sizeof b->text, "%s", s);
 }
 
 // ---- Callbacks -------------------------------------------------------------------------------
@@ -147,8 +174,13 @@ static UI_FUNCTION_ADV_CALLBACK(menu_toolkit_band_acb)
 {
   (void)item;
   const toolkit_band_t *band = &toolkit_bands[data];
-  if (b) {                              // drawing: "2m   144 - 148 MHz"
-    plot_printf(b->text, sizeof b->text, "%-8s %s", band->name, band->range);
+  if (b) {                              // drawing: "2m       144 - 148 MHz"
+    char *p = b->text;
+    p += plot_printf(p, 10, "%-8s ", band->name);
+    p += tk_mhz(p, band->start_khz);
+    p += plot_printf(p, 4, " - ");
+    p += tk_mhz(p, band->stop_khz);
+    plot_printf(p, 5, " MHz");          // 30 characters at most ("NOAA WX  162.375 - 162.575 MHz")
     return;
   }
   if (!sh_pick_band(data))              // Signal Hunt BROAD picks its range here
@@ -160,7 +192,7 @@ static UI_FUNCTION_ADV_CALLBACK(menu_toolkit_scan_title_acb)
   (void)item;
   (void)data;
   if (b)
-    plot_printf(b->text, sizeof b->text, "%s", toolkit_bands[toolkit_band].name);
+    tk_label(b, toolkit_bands[toolkit_band].name);
 }
 
 static UI_FUNCTION_CALLBACK(menu_toolkit_home_cb)
@@ -990,7 +1022,7 @@ static bool sh_pick_band(int band)
   if (!sh.on)
     return false;
   const toolkit_band_t *b = &toolkit_bands[band];
-  sh_broad(b->start, b->stop, b->name);
+  sh_broad(b->start_khz * (freq_t)1000, b->stop_khz * (freq_t)1000, b->name);
   toolkit_goto(2, menu_toolkit_hunt);
   return true;
 }
@@ -1346,6 +1378,11 @@ static void hc_line(int y, uint16_t fg, const char *s, int size)   // a whole li
   hc_put(8, y, fg, s, size, HC_W);
 }
 
+static void hc_foot(int k, uint16_t fg, const char *s)   // footer line k (0..2), small font
+{
+  hc_line(HC_FOOT_Y + k * HC_FOOT_H, fg, s, 0);
+}
+
 // "146.5200 MHz": freq_t is 64 bit, so print MHz and the fraction as two 32 bit numbers.
 // The texts on this page are kept short enough for 400 pixels (checked with the font widths).
 static void hc_format_freq(char *buf, int size, freq_t f, const char *unit)
@@ -1451,7 +1488,7 @@ static void sh_draw(void)
   }
   hc_line(SH_INFO_Y, LCD_FG_COLOR, buf, 1);
   // The level, big, right-aligned: the unit stays in its place
-  plot_printf(buf, sizeof buf, v ? "%.1f" : "---", sh.level);
+  tk_f(buf, sizeof buf, v ? "%.1f" : "---", sh.level);
   hc_big(SH_NUM_R, SH_BIG_Y, v ? LCD_FG_COLOR : LCD_DARK_GREY, buf, 3);
   hc_text(SH_NUM_R + 10, SH_BIG_Y + 26, LCD_FG_COLOR, unit);
   hc_small(SH_NUM_R + 10, SH_BIG_Y + 6, LCD_DARK_GREY, "at the input");
@@ -1469,11 +1506,11 @@ static void sh_draw(void)
     sh_bar_part(0, SH_BAR_W, w);
   // Relative to the peak, big: the number that matters when turning an antenna
   hc_text(8, SH_PEAK_Y + 7, LCD_DARK_GREY, "From peak");
-  plot_printf(buf, sizeof buf, v && sh.peak_ok ? "%+.1f dB" : "--", sh.level - sh.peak);
+  tk_f(buf, sizeof buf, v && sh.peak_ok ? "%+.1f dB" : "--", sh.level - sh.peak);
   hc_put(100, SH_PEAK_Y, LCD_FG_COLOR, buf, 2, 270);
   buf[0] = 0;
   if (sh.peak_ok)
-    plot_printf(buf, sizeof buf, "Peak %.1f", sh.peak);
+    tk_f(buf, sizeof buf, "Peak %.1f", sh.peak);
   hc_put(270, SH_PEAK_Y + 7, LCD_FG_COLOR, buf, 1, HC_W);
   // Details
   uint16_t fg = LCD_FG_COLOR;
@@ -1495,7 +1532,7 @@ static void sh_draw(void)
     plot_printf(buf, sizeof buf, "Floor %.1f dBm, signal +%.1f dB", sh.floor, sh.level - sh.floor);
   else {
     fg = LCD_LOW_BAT_COLOR;
-    plot_printf(buf, sizeof buf, "NOT DETECTED: floor %.1f dBm", sh.floor);
+    tk_f(buf, sizeof buf, "NOT DETECTED: floor %.1f dBm", sh.floor);
   }
   if (sh.broad)                           // the longer peak line in the small font
     hc_line(SH_LINE_Y + 2, fg, buf, 0);
@@ -1504,7 +1541,7 @@ static void sh_draw(void)
   if (v)
     hc_source_text(buf, sizeof buf, sh.level, unit);
   else
-    plot_printf(buf, sizeof buf, "EXT GAIN %+.1f dB", setting.external_gain);
+    tk_f(buf, sizeof buf, "EXT GAIN %+.1f dB", setting.external_gain);
   hc_line(SH_SRC_Y, LCD_DARK_GREY, buf, 0);
   // Footer: settings (or why the peak was reset), then warnings or the limits of the reading
   if (sh.note)
@@ -1513,15 +1550,15 @@ static void sh_draw(void)
     plot_printf(buf, sizeof buf, "RBW %.1f kHz  %sATT %.1f dB  sweep %d%s", actual_rbw_x10 / 10.0f,
                 sh.broad ? "" : sh.zero ? "zero span  " : "span 200 kHz  ", get_attenuation(),
                 hc.sweeps, hc.sweeps == 255 ? "+" : "");
-  hc_line(HC_FOOT_Y, sh.note ? LCD_TRACE_1_COLOR : LCD_DARK_GREY, buf, 0);
+  hc_foot(0, sh.note ? LCD_TRACE_1_COLOR : LCD_DARK_GREY, buf);
   uint16_t color = LCD_DARK_GREY;
   const char *warn = measuring ? NULL : hc_warning(sh.max, &color);
-  hc_line(HC_FOOT_Y + HC_FOOT_H, color, warn ? warn : sh.broad
+  hc_foot(1, color, warn ? warn : sh.broad
           ? "Estimated median noise density, not total power."
-          : "Level: strongest point at the signal, at input.", 0);
-  hc_line(HC_FOOT_Y + 2 * HC_FOOT_H, warn ? color : LCD_DARK_GREY, warn
+          : "Level: strongest point at the signal, at input.");
+  hc_foot(2, warn ? color : LCD_DARK_GREY, warn
           ? "Software cannot protect the input. Reduce the level."
-          : "Auto attenuation and warnings do not protect it.", 0);
+          : "Auto attenuation and warnings do not protect it.");
 }
 
 // The two level lines (fundamental at the input, at the source) and the warning footer lines.
@@ -1531,22 +1568,22 @@ static void hc_draw_levels(float input, bool known)
   char buf[64];
   buf[0] = 0;
   if (known)
-    plot_printf(buf, sizeof buf, "Fundamental at input: %.1f dBm", input);
+    tk_f(buf, sizeof buf, "Fundamental at input: %.1f dBm", input);
   hc_line(HC_LINE_A_Y, LCD_FG_COLOR, buf, 1);
   if (known)
     hc_source_text(buf, sizeof buf, input, "dBm");
   else
-    plot_printf(buf, sizeof buf, "EXT GAIN %+.1f dB", setting.external_gain);
+    tk_f(buf, sizeof buf, "EXT GAIN %+.1f dB", setting.external_gain);
   hc_line(HC_LINE_B_Y, LCD_DARK_GREY, buf, 0);
   uint16_t color = LCD_DARK_GREY;
   const char *w = known ? hc_warning(input, &color) : NULL;
-  hc_line(HC_FOOT_Y + HC_FOOT_H, color, w ? w : sp.on
+  hc_foot(1, color, w ? w : sp.on
           ? "dBc: relative to the carrier. No pass/fail."
-          : "dBc: level relative to the measured fundamental.", 0);
-  hc_line(HC_FOOT_Y + 2 * HC_FOOT_H, w ? color : LCD_DARK_GREY,
+          : "dBc: level relative to the measured fundamental.");
+  hc_foot(2, w ? color : LCD_DARK_GREY,
           w ? "Software cannot protect the input. Reduce the level."
           : sp.on ? "Includes the analyzer's own phase noise and spurs."
-          : "Other signals add to the total input power.", 0);
+          : "Other signals add to the total input power.");
 }
 
 static void hc_draw_row(int k)
@@ -1568,17 +1605,17 @@ static void hc_draw_row(int k)
     plot_printf(buf, sizeof buf, "%u.%03u MHz", (uint32_t)(f / 1000000), (uint32_t)((f % 1000000) / 1000));
     hc_put(HC_COL_FREQ, y + 3, have ? LCD_FG_COLOR : LCD_DARK_GREY, buf, 1, HC_COL_LEVEL);
     if (have)
-      plot_printf(buf, sizeof buf, "%.1f dBc", dc.sum[0][k] / DC_SWEEPS);
+      tk_f(buf, sizeof buf, "%.1f dBc", dc.sum[0][k] / DC_SWEEPS);
     else
       plot_printf(buf, sizeof buf, "--");
     hc_put(HC_COL_LEVEL, y + 3, have ? LCD_FG_COLOR : LCD_DARK_GREY, buf, 1, HC_BAR_X);
     uint16_t c = LCD_DARK_GREY;
     plot_printf(buf, sizeof buf, "inconclusive");
     if (dc.result[k] == DC_STABLE) {
-      plot_printf(buf, sizeof buf, "stable %+.1f", dc.sum[1][k]);
+      tk_f(buf, sizeof buf, "stable %+.1f", dc.sum[1][k]);
       c = LCD_FG_COLOR;
     } else if (dc.result[k] == DC_SUSPECT) {
-      plot_printf(buf, sizeof buf, "SUSPECT %+.1f", dc.sum[1][k]);
+      tk_f(buf, sizeof buf, "SUSPECT %+.1f", dc.sum[1][k]);
       c = LCD_TRACE_1_COLOR;
     }
     hc_put(HC_BAR_X, y + 5, c, buf, 0, HC_W);
@@ -1596,7 +1633,7 @@ static void hc_draw_row(int k)
     return;
   if (h->status == HC_NOT_DETECTED) {
     // Not a measured value: the level a harmonic would have needed to be detected here.
-    plot_printf(buf, sizeof buf, "N/D  (thr. %.0f dBc)", h->floor + HC_DETECT_DB - hc.in0);
+    tk_f(buf, sizeof buf, "N/D  (thr. %.0f dBc)", h->floor + HC_DETECT_DB - hc.in0);
     hc_put(HC_COL_LEVEL, y + 3, fg, buf, 1, HC_W);
     return;
   }
@@ -1620,18 +1657,18 @@ static void dc_draw_footer(void)
   char buf[64];
   const float a = dc.saved_x2 / 2.0f, b = (dc.saved_x2 + dc.step_x2) / 2.0f;
   if (dc.phase == DC_BASE)
-    plot_printf(buf, sizeof buf, "Distortion check: baseline, attenuation %.1f dB", a);
+    tk_f(buf, sizeof buf, "Distortion check: baseline, attenuation %.1f dB", a);
   else if (dc.phase == DC_TEST)
     plot_printf(buf, sizeof buf, "Distortion check: attenuation %.1f dB (+%.1f)", b, b - a);
   else
     plot_printf(buf, sizeof buf, "Check +%.1f dB (%.1f to %.1f dB), %s", b - a, a, b,
                 dc.restored ? "restored" : "not restored");
-  hc_line(HC_FOOT_Y, LCD_FG_COLOR, buf, 0);
+  hc_foot(0, LCD_FG_COLOR, buf);
   if (dc.phase != DC_DONE)
     return;
-  hc_line(HC_FOOT_Y + HC_FOOT_H, dc.note ? LCD_TRACE_1_COLOR : LCD_DARK_GREY,
-          dc.note ? dc.note : "SUSPECT: suspected analyzer distortion, not proof.", 0);
-  hc_line(HC_FOOT_Y + 2 * HC_FOOT_H, LCD_DARK_GREY, "stable: consistent with an input harmonic, not proof.", 0);
+  hc_foot(1, dc.note ? LCD_TRACE_1_COLOR : LCD_DARK_GREY,
+          dc.note ? dc.note : "SUSPECT: suspected analyzer distortion, not proof.");
+  hc_foot(2, LCD_DARK_GREY, "stable: consistent with an input harmonic, not proof.");
 }
 
 static const char * const sp_span_text[3] = { "200 kHz", "2 MHz", "20 MHz" };
@@ -1640,9 +1677,9 @@ static const char * const sp_span_text[3] = { "200 kHz", "2 MHz", "20 MHz" };
 static void sp_format_offset(char *buf, int size, int32_t hz)
 {
   if (hz > -1000000 && hz < 1000000)
-    plot_printf(buf, size, "%+.1f kHz", hz / 1000.0f);
+    tk_f(buf, size, "%+.1f kHz", hz / 1000.0f);
   else
-    plot_printf(buf, size, "%+.3f MHz", hz / 1000000.0f);
+    tk_f(buf, size, "%+.3f MHz", hz / 1000000.0f);
 }
 
 static void sp_draw_measure(void)
@@ -1657,7 +1694,7 @@ static void sp_draw_measure(void)
   } else
     plot_printf(buf, sizeof buf, "RBW %.1f kHz   span %s   sweep %d%s", actual_rbw_x10 / 10.0f,
                 sp_span_text[sp.span], hc.sweeps, hc.sweeps == 255 ? "+" : "");
-  hc_line(HC_FOOT_Y, sp.clamped ? LCD_TRACE_1_COLOR : LCD_DARK_GREY, buf, 0);
+  hc_foot(0, sp.clamped ? LCD_TRACE_1_COLOR : LCD_DARK_GREY, buf);
   if (!hc.valid) {                        // the message in the first row, the others cleared
     hc_line(HC_ROW_Y + 3, hc.sweeps < 2 ? LCD_FG_COLOR : LCD_LOW_BAT_COLOR,
             hc.sweeps < 2 ? "Measuring ..." : "CARRIER NOT FOUND: no results.", 1);
@@ -1676,7 +1713,7 @@ static void sp_draw_measure(void)
     hc_put(SP_COL_FREQ, y, fg, buf, 1, SP_COL_OFFSET);
     sp_format_offset(buf, sizeof buf, (int32_t)(f - hc.f_meas));
     hc_put(SP_COL_OFFSET, y, fg, buf, 1, SP_COL_LEVEL);
-    plot_printf(buf, sizeof buf, "%.1f", sp.level[k] - hc.in0);   // dBc, as the column header
+    tk_f(buf, sizeof buf, "%.1f", sp.level[k] - hc.in0);   // dBc, as the column header
     hc_put(SP_COL_LEVEL, y, fg, buf, 1, SP_COL_SEEN);
     plot_printf(buf, sizeof buf, "%d/5", seen);
     hc_put(SP_COL_SEEN, y + 2, fg, buf, 0, HC_W);
@@ -1715,8 +1752,8 @@ static void hc_draw_measure(void)
   for (int k = 0; k < HC_HARMONICS; k++)
     hc_draw_row(k);                       // without a valid fundamental: no levels
   if (!hc.valid) {                        // a message in place of the harmonic levels
-    hc_line(HC_FOOT_Y, hc.sweeps < 2 ? LCD_FG_COLOR : LCD_LOW_BAT_COLOR, hc.sweeps < 2
-            ? "Measuring ..." : "FUNDAMENTAL NOT FOUND: no harmonic results.", 0);
+    hc_foot(0, hc.sweeps < 2 ? LCD_FG_COLOR : LCD_LOW_BAT_COLOR, hc.sweeps < 2
+            ? "Measuring ..." : "FUNDAMENTAL NOT FOUND: no harmonic results.");
     return;
   }
   if (dc_running()) {
@@ -1725,7 +1762,7 @@ static void hc_draw_measure(void)
   }
   plot_printf(buf, sizeof buf, "RBW %.1f kHz   bands +/-100 kHz   sweep %d%s",
               actual_rbw_x10 / 10.0f, hc.sweeps, hc.sweeps == 255 ? "+" : "");
-  hc_line(HC_FOOT_Y, LCD_DARK_GREY, buf, 0);
+  hc_foot(0, LCD_DARK_GREY, buf);
 }
 
 static void hc_draw(bool full)
@@ -1912,7 +1949,7 @@ static UI_FUNCTION_ADV_CALLBACK(menu_hc_run_acb)
       break;
     default:           b->fg = LCD_DARK_GREY; break;   // nothing to hold yet
     }
-    plot_printf(b->text, sizeof b->text, "%s", t);
+    tk_label(b, t);
     return;
   }
   switch (hc.state) {
@@ -1968,7 +2005,7 @@ static UI_FUNCTION_ADV_CALLBACK(menu_hc_dist_acb)
   if (b) {
     if (hc.state != HC_MEASURE || !hc.valid || dc.phase != DC_OFF)
       b->fg = LCD_DARK_GREY;              // not available now
-    plot_printf(b->text, sizeof b->text, "DIST\nCHECK");
+    tk_label(b, "DIST\nCHECK");
     return;
   }
   if (dc.phase == DC_OFF)
@@ -2003,7 +2040,7 @@ static UI_FUNCTION_ADV_CALLBACK(menu_hc_gain_acb)
   (void)item;
   (void)data;
   if (b) {
-    plot_printf(b->text, sizeof b->text, "EXT GAIN\n%+.1fdB", setting.external_gain);
+    tk_f(b->text, sizeof b->text, "EXT GAIN\n%+.1fdB", setting.external_gain);
     return;
   }
   if (dc_running()) {
@@ -2090,7 +2127,7 @@ static UI_FUNCTION_ADV_CALLBACK(menu_sh_acb)
       b->fg = LCD_DARK_GREY;              // not available now
     if (data == SH_B_TONE)
       b->icon = toolkit_tone ? BUTTON_ICON_CHECK : BUTTON_ICON_NOCHECK;
-    plot_printf(b->text, sizeof b->text, "%s", label[data][data == SH_B_SPAN ? sh.zero : sh.broad]);
+    tk_label(b, label[data][data == SH_B_SPAN ? sh.zero : sh.broad]);
     return;
   }
   switch (data) {
@@ -2193,23 +2230,16 @@ static UI_FUNCTION_ADV_CALLBACK(menu_rc_acb)
   (void)item;
   if (b) {
     // %F prints with an SI prefix (upstream's chprintf.c): 2.5mW, 900uV (u drawn as micro).
-    const float input = rc.source - rc.loss;
-    const float needed = rc.source - rc.target;
-    switch (data) {
-    case RC_DBM:    plot_printf(b->text, sizeof b->text, "Power      %.2f dBm", rc.dbm); break;
-    case RC_WATT:   plot_printf(b->text, sizeof b->text, "  = power  %.4FW", rc_watt(rc.dbm)); break;
-    case RC_VOLT:   plot_printf(b->text, sizeof b->text, "  = 50 ohm %.4FV RMS", rc_volt(rc.dbm)); break;
-    case RC_SOURCE: plot_printf(b->text, sizeof b->text, "Source     %+.1f dBm (%.3FW)", rc.source, rc_watt(rc.source)); break;
-    case RC_LOSS:   plot_printf(b->text, sizeof b->text, "Atten loss %.1f dB", rc.loss); break;
-    case RC_INPUT:  plot_printf(b->text, sizeof b->text, "= Est. input %+.1f dBm", input); break;
-    case RC_TARGET: plot_printf(b->text, sizeof b->text, "Wanted input %+.1f dBm", rc.target); break;
-    default:
-      if (needed > 0)
-        plot_printf(b->text, sizeof b->text, "= Atten needed %.1f dB", needed);
-      else
-        plot_printf(b->text, sizeof b->text, "= Atten needed none");
-      break;
-    }
+    // One format and one value per row (RC_SOURCE has two values: its own call)
+    static const char * const fmt[] = {
+      "Power      %.2f dBm", "  = power  %.4FW", "  = 50 ohm %.4FV RMS", "Source     %+.1f dBm (%.3FW)",
+      "Atten loss %.1f dB", "= Est. input %+.1f dBm", "Wanted input %+.1f dBm", "= Atten needed %.1f dB" };
+    const float v[] = { rc.dbm, rc_watt(rc.dbm), rc_volt(rc.dbm), rc.source,
+                        rc.loss, rc.source - rc.loss, rc.target, rc.source - rc.target };
+    if (data == RC_SOURCE)
+      plot_printf(b->text, sizeof b->text, fmt[data], rc.source, rc_watt(rc.source));
+    else
+      tk_f(b->text, sizeof b->text, data == RC_NEEDED && v[data] <= 0 ? "= Atten needed none" : fmt[data], v[data]);
     if (data == RC_INPUT || data == RC_NEEDED)
       b->fg = LCD_BRIGHT_COLOR_BLUE;      // results: calculated, touch shows what they are not
     return;
@@ -2328,9 +2358,9 @@ static void rx_uv(char *buf, int size, float dbm)
 {
   const float uv = rc_volt(dbm) * 1e6f;
   if (uv < 1000.0f)
-    plot_printf(buf, size, "%.2f uV", uv);
+    tk_f(buf, size, "%.2f uV", uv);
   else
-    plot_printf(buf, size, "%.2f mV", uv / 1000.0f);
+    tk_f(buf, size, "%.2f mV", uv / 1000.0f);
 }
 
 #define RX_UV_Y       100
@@ -2351,7 +2381,7 @@ static void rx_draw(void)
   plot_printf(buf, sizeof buf, "%s   %s", o1, rx_mods[rx.mod].text);
   hc_line(SH_INFO_Y, LCD_FG_COLOR, buf, 1);
   // The level at the radio, big: grey while RF is off
-  plot_printf(buf, sizeof buf, "%.1f", radio);
+  tk_f(buf, sizeof buf, "%.1f", radio);
   hc_big(SH_NUM_R, SH_BIG_Y, setting.mute ? LCD_DARK_GREY : LCD_FG_COLOR, buf, 3);
   hc_text(SH_NUM_R + 10, SH_BIG_Y + 26, LCD_FG_COLOR, "dBm");
   hc_small(SH_NUM_R + 10, SH_BIG_Y + 6, LCD_DARK_GREY, "nominal, at the radio");
@@ -2379,7 +2409,7 @@ static void rx_draw(void)
       hc_put(RX_COL_LEVEL, y, fg, "--", 1, HC_W);
       continue;
     }
-    plot_printf(buf, sizeof buf, "%.1f dBm", rx.mark[k]);
+    tk_f(buf, sizeof buf, "%.1f dBm", rx.mark[k]);
     hc_put(RX_COL_LEVEL, y, fg, buf, 1, RX_COL_UV);
     rx_uv(buf, sizeof buf, rx.mark[k]);
     hc_put(RX_COL_UV, y, fg, buf, 1, RX_COL_HOW);
@@ -2390,9 +2420,9 @@ static void rx_draw(void)
            meter ? "meter" : k == 1 || k == 2 ? "seen" : "by ear", 0, HC_W);
   }
   // Warnings: the output cannot take transmit power; leakage; what the levels are
-  hc_line(HC_FOOT_Y, LCD_TRACE_1_COLOR, "Never key the radio: TX power would hit the tinySA.", 0);
-  hc_line(HC_FOOT_Y + HC_FOOT_H, LCD_DARK_GREY, "Leak check: cable off, the radio must not hear it.", 0);
-  hc_line(HC_FOOT_Y + 2 * HC_FOOT_H, LCD_DARK_GREY, "Calculated levels, not a verified RF level.", 0);
+  hc_foot(0, LCD_TRACE_1_COLOR, "Never key the radio: TX power would hit the tinySA.");
+  hc_foot(1, LCD_DARK_GREY, "Leak check: cable off, the radio must not hear it.");
+  hc_foot(2, LCD_DARK_GREY, "Calculated levels, not a verified RF level.");
 }
 
 // Home screen row: generator mode with RF off, EXTERNAL GAIN cleared (as the other pages),
@@ -2579,9 +2609,9 @@ static UI_FUNCTION_ADV_CALLBACK(menu_tkp_edit_acb)
     case TKP_E_TITLE:  plot_printf(b->text, sizeof b->text, "PROFILE %d", tkp_edit + 1); break;
     case TKP_E_NAME:   plot_printf(b->text, sizeof b->text, "Name   %s", p->name[0] ? p->name : "(set a name)"); break;
     case TKP_E_LOSS:   plot_printf(b->text, sizeof b->text, "Loss   %.1f dB  (EXT GAIN %+.1f dB)", p->loss, -p->loss); break;
-    case TKP_E_DELETE: plot_printf(b->text, sizeof b->text, "Delete this profile"); break;
+    case TKP_E_DELETE: tk_label(b, "Delete this profile"); break;
     default:
-      plot_printf(b->text, sizeof b->text, tkp_dirty ? "SAVE all profiles (not saved)" : "Save all profiles");
+      tk_label(b, tkp_dirty ? "SAVE all profiles (not saved)" : "Save all profiles");
       if (tkp_dirty) b->fg = LCD_BRIGHT_COLOR_BLUE;
       break;
     }

@@ -583,6 +583,27 @@ stay in place (`hc_big()`), the bars are drawn in pieces so each pixel is writte
 re-centring setup does not ask for a full redraw (`hc_quiet()`). Clearing first and drawing then
 showed each value empty for a moment: that was the flicker.
 
+## Resources (0.7.1 flash optimization, against 0.7.0)
+
+No feature, warning, RF muting rule or measurement changed; the code is shared differently.
+Flash 237,308 B (-764 B, 8.3 KB free), RAM unchanged (heap 4,472 B), deepest stack path about
+550 B of 1,224 B (RF Calculator's label callback 80 B, was 40 B: one row of values on the stack).
+Measured one by one (clean builds):
+
+| Change | Saving |
+|---|---|
+| 1. `tk_f()`: one float per format converted to double in one place (27 call sites) | 256 B |
+| 2. RF Calculator labels from a table, `tk_label()` for fixed button labels | 24 B |
+| 3. Band table in kHz (32 bit), button range text made from it (`tk_mhz()`) | 452 B |
+| 4. `hc_foot()` for the three footer lines | 32 B |
+| 5. Shared 3-decimal MHz text and 100 Hz rounding | 0 B, not kept |
+
+Tried and not kept: a shared big-number helper for Signal Hunt and Receiver Test (+64 B). The
+button labels were already mostly table-driven, and at `-Og` with `-fno-inline-small-functions`
+a helper only pays when it replaces argument conversions (1) or data (3). Band Scan buttons
+now drop trailing zeros: "1.8 - 2 MHz", "7 - 7.3 MHz", "156 - 162.05 MHz", and NOAA WX gains
+"MHz".
+
 ## Resources (0.7.0 Receiver Test, against 0.6.0)
 
 Receiver Test: flash +3,416 B (238,072 B in all, 7.5 KB still free), above the 3 KB target by
