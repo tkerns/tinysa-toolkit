@@ -35,6 +35,7 @@ Status levels, each one includes the ones before it:
 | Adjacent channel power | | Planned | upstream MEASURE > CHANNEL POWER (M_CP) as a Toolkit page; about 1.2-1.8 KB |
 | Simplified RF generator | 0.7.0 | Bench-tested | the Receiver Test page without MARK: frequency, level at the radio, CW / FM 3k / FM 1.5k / AM 30%, explicit RF ON. All four presets give recognizable signals; frequency +40-60 Hz at 146.520 MHz; FM deviation unsteady with 9-12 % distortion, CW 270 Hz residual deviation, AM 30 % reads 24-26 % (same behavior with the classic generator). Open: level and modulation accuracy |
 | Better touch navigation (tile interface) | | Planned | decided after more use of the form rows |
+| Startup & Session Memory | | Planned | startup screen Toolkit Home (default), Classic or Last Tool; each tool keeps its settings in RAM between tools; last tool and its settings kept across power cycles. Never restored: RF on, results, a distortion check. Design in the section below; about 1.0-1.4 KB flash, about 20 B RAM |
 
 ## Flash budget (after 0.7.0, audit of 2026-12-20)
 
@@ -50,6 +51,53 @@ table-driven and small helpers do not pay at `-Og`. Further savings would mean s
 Compiler options give nothing safe: `-falign-functions=16` has no effect at `-Og`, `-Os` for the
 Toolkit code alone saves 8 B, LTO or other flags would change upstream's RF timing and the
 reproducible build.
+
+## Startup & Session Memory (proposed design, not implemented)
+
+Three kinds of memory, each kept where it costs least and wears nothing out:
+
+1. **Startup preference** (Toolkit Home, Classic, Last Tool; default Toolkit Home): changes
+   rarely and must survive a flat battery, so it goes in flash, in the Toolkit's own page
+   (0x0803F800) next to the attenuator profiles: page format version 2 adds one byte, version 1
+   pages are still read (profiles kept, preference Toolkit Home). Written only when the
+   preference is changed, erased and read back as SAVE does now; upstream's config, calibration
+   and presets are not touched.
+2. **Session memory** (RAM): each tool keeps its own settings between tools: Harmonic Check and
+   Spectral Purity their own carrier frequency, Signal Hunt its NARROW frequency (now forgotten)
+   besides mode, span, band and tone (already kept), Receiver Test frequency, modulation and step
+   (already kept). A remembered frequency starts a fresh measurement, never shows old results.
+3. **Last tool across power cycles**: the RTC backup registers, battery-backed RAM in the STM32.
+   Upstream's SAVE SETTINGS uses 6 of the 16 (24 B); the Toolkit would use the next 10 (40 B,
+   with a magic number and a checksum, a build check against upstream's `USED_BACKUP_SIZE`).
+   Writing them costs no flash wear, so they are simply kept up to date while a tool runs: no
+   "save at switch-off" is needed (the tinySA cannot detect switch-off anyway). Contents: last
+   tool, band, the frequencies above (32 bit, 100 Hz steps), Signal Hunt mode bits and range,
+   Receiver Test modulation, step and level.
+
+At startup a small hook in `main.c` (after upstream restores its own state) opens Toolkit Home,
+leaves the classic screen, or opens the last tool through its normal entry, which already
+switches RF off, clears EXTERNAL GAIN and starts measuring fresh. In every case `setting.mute` is
+set first: RF starts OFF, also after upstream restored generator mode.
+
+Never restored: RF output on, measurement results, a distortion check, HOLD, EXT GAIN or an
+attenuator profile (the pages clear EXT GAIN on entry, so a forgotten attenuator cannot shift a
+level unseen), RF Calculator values (16 B, not worth the space).
+
+Limitations of remembering across power cycles:
+- The backup registers keep their content only while the battery powers the RTC: a flat or
+  disconnected battery loses the last tool (startup falls back to Toolkit Home and defaults; the
+  preference in flash stays). The same is true of upstream's SAVE SETTINGS.
+- Upstream resets the whole backup domain if the RTC clock source changes (`rtc.c`, LSE not
+  starting): same loss.
+- With upstream's SAVE SETTINGS switched off, the last tool is not restored either (one rule).
+- PRESET > LOAD DEFAULTS (clear) clears only upstream's registers; the Toolkit's would survive it
+  unless an upstream hook is added (not proposed).
+- A firmware update keeps the registers; the magic number makes a new firmware with another
+  layout ignore them.
+
+Cost estimate: about 1.0-1.4 KB flash (preference and page version 2 about 0.4 KB, startup hook
+0.1 KB, session memory 0.2 KB, backup pack/unpack/restore 0.4-0.6 KB) and about 20 B RAM, out of
+the 3,332 B spendable: it competes with FM deviation and CTCSS for the same space.
 
 ## Hardware limits for FM and CTCSS
 
