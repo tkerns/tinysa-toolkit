@@ -11,7 +11,7 @@ Classic main menu (level 0)          MODE screen
   ... MODE, TOOLKIT  ───────┐          ... Calibration Output, tinySA Toolkit ──┐
                             v                                                   v
                  Toolkit home (level 1, full screen)
-                   tinySA Toolkit 0.8.2
+                   tinySA Toolkit 0.8.3
                    Band Scan  >
                    Harmonic Check  >             -> Harmonic Check (below)
                    Spectral Purity >             -> Spectral Purity (below)
@@ -649,6 +649,21 @@ characters of that font that are never drawn (infinity, dB, plus/minus, keypad s
 out of the Toolkit build, and the `KP_` numbers after them move up; the other 21 are unchanged.
 
 Also fixed: the "From peak" label was partly covered by its value.
+
+## Smooth digits (0.8.3)
+
+The big readings of Signal Hunt have smooth edges, without a new font: `sh_number()` calculates them
+from the 16x22 keypad digits. It first doubles the digit with the Scale2x method (steps of 1 pixel
+instead of 2), then gives the pixels at the corners of the shape 1/4 of the other colour. "From peak"
+(not enlarged) gets the second step only. A whole row of dots is handled at once as bits, so it is
+fast. The idea comes from the anti-aliased fonts of NanoVNA-DipStick; no code or font was taken from
+it. A real anti-aliased font for these digits alone would take about 2.1 KB.
+
+Tried and left out: the same step on the normal text. Those fonts are not enlarged, and the
+difference is hardly visible.
+
+Flash +320 B (234,436 B in all, 11.1 KB free; 6,204 B above the 5 KiB reserve), RAM unchanged (heap
+4,544 B), no new warnings. Stack: `sh_number()` uses 264 B (was 64 B).
 
 ## Left out of the official firmware (0.8.2)
 

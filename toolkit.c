@@ -1512,11 +1512,39 @@ static void sh_bar_part(int a, int b, int w)
     ili9341_fill(8 + m, SH_BAR_Y, b - m, SH_BAR_H);
 }
 
+// Halfway between two colours. pixel_t is RGB565 with its bytes swapped for the display, so swap
+// them back first. a & b holds the bits both have, half of the others (a ^ b) is added; the mask
+// 0xF7DE drops the lowest bit of each colour, or it would shift into the next colour.
+static uint16_t tk_mix(uint16_t a, uint16_t b)
+{
+  a = __REV16(a);
+  b = __REV16(b);
+  return __REV16((uint16_t)((a & b) + (((a ^ b) & 0xF7DE) >> 1)));
+}
+
+// Row r of a digit, one bit a dot, the left dot in bit 15. Empty above and below the digit.
+static uint32_t tk_digit_row(const uint8_t *d, int r, int skip)
+{
+  if (r < 0 || r >= NUM_FONT_GET_HEIGHT)
+    return 0;
+  return ((d[r * 2] << 8 | d[r * 2 + 1]) << skip) & 0xFFFF;
+}
+
 // A big reading in the 16x22 digits of upstream's keypads (0..9, period, minus), right-aligned to
 // x_r so that its unit stays in place. The part from x0 to the number is cleared, the number is
 // drawn over the old one. size 2 is 44 pixels high; 34 x 44 pixels fit in spi_buffer (2048).
+//
+// The font has no smooth edges, they are calculated. A dot is at a corner of the shape when exactly
+// one of the dots above and below it differs from it, and exactly one of those left and right.
+// 1. size 2: each dot becomes 2 x 2 dots, and at a corner the outer one of the four takes the
+//    colour of its neighbours (the Scale2x method): steps of 1 pixel instead of 2.
+// 2. Then the pixels that are still at a corner get 1/4 of the other colour (anti-aliasing).
+// Rows are handled as bits, all dots of a row at once: x >> 1 holds every dot's left neighbour,
+// x << 1 the right one, and XOR (^) shows where two rows differ.
 static void sh_number(int x0, int x_r, int y, uint16_t fg, const char *s, int size)
 {
+  uint32_t dots[NUM_FONT_GET_HEIGHT * 2 + 2];   // the left dot in bit 31, an empty row at both ends
+  uint16_t color[4];                            // background, at a corner; digit, at a corner
   int x = x_r;
   for (const char *p = s; *p; p++)
     x -= size * (*p == '.' ? 8 : NUM_FONT_GET_WIDTH + 1);
@@ -1525,6 +1553,12 @@ static void sh_number(int x0, int x_r, int y, uint16_t fg, const char *s, int si
   ili9341_set_foreground(fg);
   ili9341_set_background(LCD_BG_COLOR);
   ili9341_fill(x0, y, x - x0, size * NUM_FONT_GET_HEIGHT);
+  color[0] = background_color;
+  color[2] = foreground_color;
+  color[1] = tk_mix(tk_mix(color[0], color[2]), color[0]);
+  color[3] = tk_mix(tk_mix(color[0], color[2]), color[2]);
+  const int h = size * NUM_FONT_GET_HEIGHT;
+  dots[0] = dots[h + 1] = 0;
   for (; *s; s++) {
     int c = *s - '0', w = NUM_FONT_GET_WIDTH + 1, skip = 0;
     if (*s == '-')
@@ -1535,14 +1569,34 @@ static void sh_number(int x0, int x_r, int y, uint16_t fg, const char *s, int si
       skip = 5;
     }
     const uint8_t *d = NUM_FONT_GET_DATA(c);
-    pixel_t *buf = spi_buffer;
-    for (int r = 0; r < NUM_FONT_GET_HEIGHT * size; r++) {
-      const uint8_t *row = d + r / size * 2;
-      uint32_t bits = (row[0] << 8 | row[1]) << skip;
-      for (int k = 0; k < w * size; k++)
-        *buf++ = (bits << (k / size)) & 0x8000 ? foreground_color : background_color;
+    for (int r = 0; r < h; r++) {
+      uint32_t row;
+      if (size == 1)
+        row = tk_digit_row(d, r, skip) << 16;
+      else {
+        const int k = r / 2, side = r & 1 ? 1 : -1;     // the lower row of the two looks down
+        const uint32_t dot = tk_digit_row(d, k, skip);
+        const uint32_t left = dot ^ (dot >> 1), right = dot ^ (dot << 1);   // 1: differs
+        const uint32_t corner = (dot ^ tk_digit_row(d, k + side, skip))
+                             & ~(dot ^ tk_digit_row(d, k - side, skip)) & (left ^ right);
+        const uint32_t l = dot ^ (corner & left), rt = dot ^ (corner & right);
+        row = 0;
+        for (int b = NUM_FONT_GET_WIDTH - 1; b >= 0; b--)
+          row = row << 2 | (l >> b & 1) << 1 | (rt >> b & 1);
+      }
+      dots[r + 1] = row;
     }
-    ili9341_bulk(x, y, w * size, NUM_FONT_GET_HEIGHT * size);
+    pixel_t *buf = spi_buffer;
+    for (int r = 1; r <= h; r++) {
+      uint32_t dot = dots[r];
+      uint32_t corner = (dots[r - 1] ^ dots[r + 1]) & ((dot >> 1) ^ (dot << 1));
+      for (int k = 0; k < w * size; k++) {
+        *buf++ = color[(dot >> 31) << 1 | corner >> 31];
+        dot <<= 1;
+        corner <<= 1;
+      }
+    }
+    ili9341_bulk(x, y, w * size, h);
     x += w * size;
   }
 }
