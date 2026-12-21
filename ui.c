@@ -1273,6 +1273,12 @@ const uint8_t right_icons [] =
 #define KP_M         14
 #define KP_G         15
 #define KP_BS        16
+#ifdef TOOLKIT_VERSION      // numfont16x22 without its five unused characters
+#define KP_m         17
+#define KP_u         18
+#define KP_n         19
+#define KP_ENTER     20
+#else
 #define KP_INF       17
 #define KP_DB        18
 #define KP_PLUSMINUS 19
@@ -1282,6 +1288,7 @@ const uint8_t right_icons [] =
 #define KP_n         23
 #define KP_p         24
 #define KP_ENTER     25
+#endif
 #define KP_EMPTY     99
 
 #define KP_0    31

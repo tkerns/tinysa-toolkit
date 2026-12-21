@@ -641,6 +641,35 @@ static bool toolkit_full_screen(void)
                 : m == (sh.on ? menu_toolkit_hunt : menu_toolkit_harm));
 }
 
+// The Toolkit's look (prototype: Signal Hunt only): the same colour numbers as upstream, other
+// colours. Every text, fill and button gets its colours from ili9341_set_foreground() and
+// ili9341_set_background() (ili9341.c), which ask this function. So while the page is shown,
+// upstream's own button code draws the side menu in these colours too; everything else (the
+// spectrum, keypads, form menus, message boxes, the other tools) keeps config.lcd_palette, which
+// is never changed (a user can edit and save it). Amber and red are for warnings only.
+static const uint16_t tk_palette[] = {
+  [LCD_BG_COLOR]          = RGB565( 24,  28,  32),   // charcoal
+  [LCD_FG_COLOR]          = RGB565(232, 236, 232),   // readings: off-white
+  [LCD_DARK_GREY]         = RGB565(144, 160, 168),   // labels, notes, buttons not available
+  [LCD_GRID_COLOR]        = RGB565( 48,  60,  72),   // empty bar, lines
+  [LCD_M_NOISE]           = RGB565( 56, 164, 176),   // level bar: teal
+  [LCD_BRIGHT_COLOR_BLUE] = RGB565( 24,  72,  88),   // header
+  [LCD_MENU_COLOR]        = RGB565( 40,  52,  64),   // buttons: slate
+  [LCD_MENU_ACTIVE_COLOR] = RGB565( 32, 104, 120),   // the selected one
+  [LCD_MENU_TEXT_COLOR]   = RGB565(232, 236, 232),
+  [LCD_RISE_EDGE_COLOR]   = RGB565( 24,  28,  32),   // button edges as the background: flat
+  [LCD_FALLEN_EDGE_COLOR] = RGB565( 24,  28,  32),   // tiles with a gap between them
+  [LCD_TRACE_1_COLOR]     = RGB565(255, 184,  48),   // warning: amber
+  [LCD_LOW_BAT_COLOR]     = RGB565(255,  92,  80),   // serious warning: red
+};
+
+uint16_t toolkit_color(uint16_t idx)
+{
+  if (sh.on && idx < sizeof tk_palette / sizeof tk_palette[0] && toolkit_full_screen())
+    return tk_palette[idx];
+  return config.lcd_palette[idx];
+}
+
 // After a setup that only re-centres the sweep the page shows the same things: no full redraw,
 // which would clear it (flicker). reset_settings() asks for one (REDRAW_AREA); the spectrum, if it
 // is shown instead of the page, still gets it. A full redraw already due (hc.full: a keypad just
@@ -769,11 +798,11 @@ static int tk_track(freq_t start, freq_t stop, bool acquired)
 
 static void hc_out_of_range(void)
 {
+  hc.state = HC_OFF;                      // the message box in upstream's colours, then all is redrawn
   drawMessageBox("Frequency out of range",
                  config.ultra ? "1 MHz .. analyzer max" : "1 .. 800 MHz, more with ULTRA", 3000);
   hc.msg = "Frequency out of range.";
   hc_set_state(HC_START);
-  hc.full = true;                         // the message box was drawn over the page
 }
 
 // Set up the sweep around f0 (called by hc_measure() after its defaults and range check).
@@ -1458,13 +1487,16 @@ static void hc_source_text(char *buf, int size, float input, const char *unit)
 
 // Signal Hunt page: what is measured, the level in big digits, the bar with the peak mark, the
 // difference from the peak, then details, the source level, settings and warnings.
-#define SH_INFO_Y     30
-#define SH_BIG_Y      52                  // 3 x 14 = 42 pixels high
-#define SH_BAR_Y      100
-#define SH_BAR_H      20
-#define SH_PEAK_Y     128                 // 2 x 14 = 28 pixels high
-#define SH_LINE_Y     166
-#define SH_SRC_Y      206
+#define SH_INFO_Y     32
+#define SH_BIG_Y      54                  // 2 x 22 = 44 pixels high (Receiver Test: 42)
+#define SH_BAR_Y      108
+#define SH_BAR_H      16
+#define SH_SCALE_Y    128
+#define SH_PEAK_Y     158                 // 22 pixels high
+#define SH_LINE_Y     210
+#define SH_SRC_Y      232
+#define SH_COL_MODE   288                 // tracking, searching ..., the band name
+#define SH_COL_PEAK   270
 
 #define SH_NUM_R      194                 // right end of the big level ("-170.0" fits)
 
@@ -1480,25 +1512,69 @@ static void sh_bar_part(int a, int b, int w)
     ili9341_fill(8 + m, SH_BAR_Y, b - m, SH_BAR_H);
 }
 
-static void sh_draw(void)
+// A big reading in the 16x22 digits of upstream's keypads (0..9, period, minus), right-aligned to
+// x_r so that its unit stays in place. The part from x0 to the number is cleared, the number is
+// drawn over the old one. size 2 is 44 pixels high; 34 x 44 pixels fit in spi_buffer (2048).
+static void sh_number(int x0, int x_r, int y, uint16_t fg, const char *s, int size)
+{
+  int x = x_r;
+  for (const char *p = s; *p; p++)
+    x -= size * (*p == '.' ? 8 : NUM_FONT_GET_WIDTH + 1);
+  if (x < x0)
+    x = x0;
+  ili9341_set_foreground(fg);
+  ili9341_set_background(LCD_BG_COLOR);
+  ili9341_fill(x0, y, x - x0, size * NUM_FONT_GET_HEIGHT);
+  for (; *s; s++) {
+    int c = *s - '0', w = NUM_FONT_GET_WIDTH + 1, skip = 0;
+    if (*s == '-')
+      c = KP_MINUS;
+    else if (*s == '.') {                 // the period is 5 dots wide, in columns 6 to 10
+      c = KP_PERIOD;
+      w = 8;
+      skip = 5;
+    }
+    const uint8_t *d = NUM_FONT_GET_DATA(c);
+    pixel_t *buf = spi_buffer;
+    for (int r = 0; r < NUM_FONT_GET_HEIGHT * size; r++) {
+      const uint8_t *row = d + r / size * 2;
+      uint32_t bits = (row[0] << 8 | row[1]) << skip;
+      for (int k = 0; k < w * size; k++)
+        *buf++ = (bits << (k / size)) & 0x8000 ? foreground_color : background_color;
+    }
+    ili9341_bulk(x, y, w * size, NUM_FONT_GET_HEIGHT * size);
+    x += w * size;
+  }
+}
+
+static void sh_draw(bool full)
 {
   char buf[64], o1[16], o2[16];
   const bool v = hc.valid, measuring = hc.sweeps < 2;
   const char *unit = sh.broad ? "dBm/Hz" : "dBm";
   // Every part is drawn over the old one, only the rest of its line is cleared (hc_put): no
   // flicker, also at the many updates a second of zero span.
+  if (full) {                             // what never changes: lines between the parts, bar scale
+    ili9341_set_background(LCD_GRID_COLOR);
+    for (int y = SH_PEAK_Y - 9; y < HC_FOOT_Y; y += 52)
+      ili9341_fill(8, y, SH_BAR_W, 1);
+    hc_small(8, SH_SCALE_Y, LCD_DARK_GREY, sh.broad ? "-170" : "-120");
+    hc_small(8 + SH_BAR_W - 24, SH_SCALE_Y, LCD_DARK_GREY, sh.broad ? "-70" : "-20");
+  }
+  const char *mode = sh.name;
   if (sh.broad) {
     hc_format_freq(o1, sizeof o1, sh.start, "");
     hc_format_freq(o2, sizeof o2, sh.stop, " MHz");
-    plot_printf(buf, sizeof buf, "%s   %s - %s", sh.name, o1, o2);
+    plot_printf(buf, sizeof buf, "%s - %s", o1, o2);
   } else {
-    hc_format_freq(o1, sizeof o1, hc.f_meas, " MHz");
-    plot_printf(buf, sizeof buf, "%s%s", o1, sh.zero ? "   zero span" : v ? "   tracking" : "   searching");
+    hc_format_freq(buf, sizeof buf, hc.f_meas, " MHz");
+    mode = sh.zero ? "zero span" : v ? "tracking" : "searching";
   }
-  hc_line(SH_INFO_Y, LCD_FG_COLOR, buf, 1);
+  hc_put(8, SH_INFO_Y, LCD_FG_COLOR, buf, 1, SH_COL_MODE);
+  hc_put(SH_COL_MODE, SH_INFO_Y, LCD_DARK_GREY, mode, 1, HC_W);
   // The level, big, right-aligned: the unit stays in its place
   tk_f(buf, sizeof buf, v ? "%.1f" : "---", sh.level);
-  hc_big(SH_NUM_R, SH_BIG_Y, v ? LCD_FG_COLOR : LCD_DARK_GREY, buf, 3);
+  sh_number(0, SH_NUM_R + 4, SH_BIG_Y, v ? LCD_FG_COLOR : LCD_DARK_GREY, buf, 2);
   hc_text(SH_NUM_R + 10, SH_BIG_Y + 26, LCD_FG_COLOR, unit);
   hc_small(SH_NUM_R + 10, SH_BIG_Y + 6, LCD_DARK_GREY, "at the input");
   // The bar (-120 .. -20 dBm, or -170 .. -70 dBm/Hz) and the peak mark, each pixel drawn once
@@ -1508,22 +1584,21 @@ static void sh_draw(void)
     if (p > SH_BAR_W - 3)
       p = SH_BAR_W - 3;
     sh_bar_part(0, p, w);
-    ili9341_set_background(LCD_TRACE_1_COLOR);
+    ili9341_set_background(LCD_FG_COLOR);
     ili9341_fill(8 + p, SH_BAR_Y, 3, SH_BAR_H);
     sh_bar_part(p + 3, SH_BAR_W, w);
   } else
     sh_bar_part(0, SH_BAR_W, w);
   // Relative to the peak, big: the number that matters when turning an antenna
-  hc_text(8, SH_PEAK_Y + 7, LCD_DARK_GREY, "From peak");
-  tk_f(buf, sizeof buf, v && sh.peak_ok ? "%+.1f dB" : "--", sh.level - sh.peak);
-  hc_put(100, SH_PEAK_Y, LCD_FG_COLOR, buf, 2, 270);
+  hc_small(8, SH_PEAK_Y + 11, LCD_DARK_GREY, "From peak");
+  tk_f(buf, sizeof buf, v && sh.peak_ok ? "%.1f" : "--", sh.level - sh.peak);
+  sh_number(84, SH_NUM_R + 4, SH_PEAK_Y + 1, LCD_FG_COLOR, buf, 1);
+  hc_text(SH_NUM_R + 10, SH_PEAK_Y + 9, LCD_FG_COLOR, "dB");
   buf[0] = 0;
   if (sh.peak_ok)
     tk_f(buf, sizeof buf, "Peak %.1f", sh.peak);
-  hc_put(270, SH_PEAK_Y + 7, LCD_FG_COLOR, buf, 1, HC_W);
+  hc_put(SH_COL_PEAK, SH_PEAK_Y + 9, LCD_DARK_GREY, buf, 1, HC_W);
   // Details
-  uint16_t fg = LCD_FG_COLOR;
-  buf[0] = 0;
   if (measuring)
     plot_printf(buf, sizeof buf, "Measuring ...");
   else if (sh.broad) {
@@ -1534,19 +1609,13 @@ static void sh_draw(void)
                   hc_input_level(measured[TRACE_ACTUAL][sh.best]), sh.recur, sh.n);
     } else
       plot_printf(buf, sizeof buf, "No recurring peak  (0/%d peaks)", sh.n);
-  } else if (sh.zero) {
-    fg = LCD_DARK_GREY;
+  } else if (sh.zero)
     plot_printf(buf, sizeof buf, "Zero span: no noise floor reference");
-  } else if (v)
+  else if (v)
     plot_printf(buf, sizeof buf, "Floor %.1f dBm, signal +%.1f dB", sh.floor, sh.level - sh.floor);
-  else {
-    fg = LCD_LOW_BAT_COLOR;
+  else                                    // a normal state of a search, not a warning
     tk_f(buf, sizeof buf, "NOT DETECTED: floor %.1f dBm", sh.floor);
-  }
-  if (sh.broad)                           // the longer peak line in the small font
-    hc_line(SH_LINE_Y + 2, fg, buf, 0);
-  else
-    hc_line(SH_LINE_Y, fg, buf, 1);
+  hc_line(SH_LINE_Y, LCD_FG_COLOR, buf, !sh.broad);   // the longer peak line in the small font
   if (v)
     hc_source_text(buf, sizeof buf, sh.level, unit);
   else
@@ -1559,7 +1628,7 @@ static void sh_draw(void)
     plot_printf(buf, sizeof buf, "RBW %.1f kHz  %sATT %.1f dB  sweep %d%s", actual_rbw_x10 / 10.0f,
                 sh.broad ? "" : sh.zero ? "zero span  " : "span 200 kHz  ", get_attenuation(),
                 hc.sweeps, hc.sweeps == 255 ? "+" : "");
-  hc_foot(0, sh.note ? LCD_TRACE_1_COLOR : LCD_DARK_GREY, buf);
+  hc_foot(0, sh.note ? LCD_FG_COLOR : LCD_DARK_GREY, buf);
   uint16_t color = LCD_DARK_GREY;
   const char *warn = measuring ? NULL : hc_warning(sh.max, &color);
   hc_foot(1, color, warn ? warn : sh.broad
@@ -1814,15 +1883,17 @@ static void hc_draw(bool full)
   const int xt = 8 + hc_width(title), xs = HC_W - 8 - hc_width(status);
   if (xs > xt)
     ili9341_fill(xt, 5, xs - xt, wFONT_GET_HEIGHT);
-  if (rx.on ? !setting.mute : hc.state == HC_MEASURE && (is_paused() || dc.phase != DC_OFF))
-    ili9341_set_foreground(LCD_TRACE_1_COLOR);
+  // Signal Hunt: HOLD stands out by brightness, the other states are subdued (no warning colour)
+  const bool on = rx.on ? !setting.mute : hc.state == HC_MEASURE && (is_paused() || dc.phase != DC_OFF);
+  if (on != sh.on)
+    ili9341_set_foreground(sh.on ? LCD_DARK_GREY : LCD_TRACE_1_COLOR);
   ili9341_drawstring_10x14(status, xs, 5);
 
   if (hc.state == HC_MEASURE && (sh.on || rx.on)) {
     if (rx.on)
       rx_draw();
     else
-      sh_draw();
+      sh_draw(full);
     return;
   }
   if (hc.state == HC_MEASURE) {
@@ -1935,6 +2006,9 @@ void toolkit_process(bool completed)
   const bool full = !hc.shown || hc.full || ((redraw_request & REDRAW_AREA) && !FREQ_IS_CW());
   redraw_request &= ~REDRAW_AREA;
   if (full) {
+#ifdef __CAPTURE_RLE8__
+    capture_verify = true;                // screenshots: also look for colours not in config
+#endif
     // Upstream's side menu leaves parts of its column alone: the title row (a button without a
     // border is not filled) and the bottom 10 lines (cleared only down to NO_WATERFALL). Over the
     // spectrum that is fine, it redraws everything; here its labels would stay. Clear the

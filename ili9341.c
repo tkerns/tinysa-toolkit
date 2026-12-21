@@ -793,6 +793,12 @@ void ili9341_clear_screen(void)
   ili9341_fill(0, 0, ILI9341_WIDTH, ILI9341_HEIGHT);
 }
 
+#ifdef TOOLKIT_VERSION
+uint16_t toolkit_color(uint16_t idx);    // toolkit.c: config.lcd_palette, or the Toolkit's own colours
+#undef  GET_PALTETTE_COLOR
+#define GET_PALTETTE_COLOR(idx)  toolkit_color(idx)
+#endif
+
 void ili9341_set_foreground(uint16_t fg_idx)
 {
   foreground_color = GET_PALTETTE_COLOR(fg_idx);

@@ -137,6 +137,7 @@ a `.bin`/`.hex` byte-identical to the official `tinySA4_v1.4-354-gd17726a` relea
 - Toolkit 0.7.1 (flash optimization, no functional change): 237,308 B flash (-764 B), 8.3 KB free, RAM unchanged.
 - Toolkit 0.8.0 (Startup & Session Memory): 238,404 B flash (+1,096 B), 7.2 KB free, +24 B RAM (heap 4,448 B).
   Display and navigation fixes: 238,412 B (+8 B).
+- Toolkit 0.8.1 (visual style prototype, Signal Hunt only): 238,676 B flash (+264 B), 6.9 KB free, RAM unchanged.
 Report the flash/RAM/stack delta of every change against this baseline.
 
 ## Upstream code facts worth knowing
@@ -146,7 +147,8 @@ Report the flash/RAM/stack delta of every change against this baseline.
   `isFullScreenMode()` (ui.c) and the `toolkit_process()` call in the sweep loop (main.c).
   The Signal Hunt tone uses a hook in `sweep()` (sa_core.c): audio stays in PWM mode while
   `toolkit_tone` is set. `toolkit_startup()` (main.c, before the sweep thread is created) switches
-  RF off and opens the startup screen; the Toolkit uses RTC backup registers 6-13 after upstream's.
+  RF off and opens the startup screen; `toolkit_color()` (hook in ili9341.c, a CRLF file: keep its
+  line endings) gives a Toolkit page its own colours without touching `config.lcd_palette`; the Toolkit uses RTC backup registers 6-13 after upstream's.
   Text on such pages: the 10x14 font is proportional (7-14 px), check widths against 400 px. New buttons in existing menus
   go LAST: the USB `menu` command addresses buttons by position.
 - `reset_settings()` (LOAD DEFAULTS) does not reset EXTERNAL GAIN; Toolkit code that loads

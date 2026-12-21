@@ -11,7 +11,7 @@ Classic main menu (level 0)          MODE screen
   ... MODE, TOOLKIT  ───────┐          ... Calibration Output, tinySA Toolkit ──┐
                             v                                                   v
                  Toolkit home (level 1, full screen)
-                   tinySA Toolkit 0.8.0
+                   tinySA Toolkit 0.8.1
                    Band Scan  >
                    Harmonic Check  >             -> Harmonic Check (below)
                    Spectral Purity >             -> Spectral Purity (below)
@@ -347,9 +347,10 @@ warnings; it has its own side menu.
 
 ```
 SIGNAL HUNT                         RUN | HUNT     |
-146.5200 MHz   tracking                 | HOLD     |
+146.5200 MHz                   tracking | HOLD     |
 -47.3  dBm      (3x size, "at the input")| MODE NARROW / BROAD
 [=============|=====---------------]    | FREQ / BAND
+-120                                -20 |
 From peak  -6.1 dB (2x)    Peak -41.2   | AUTO FIND / CUSTOM RANGE
 Floor -112.0 dBm, signal +64.7 dB       | SPAN 200 kHz / ZERO
 At the source: -7.3 dBm  (Bird 40dB -40.0 dB)| RESET PEAK
@@ -622,6 +623,40 @@ the registers (`TK_BK_REG[i]`, a `volatile` pointer: the compiler must really wr
 register, not keep the value in a CPU register or drop "unused" writes). A `typedef char
 tk_bk_assert[cond ? 1 : -1]` makes the build fail if the block is not 32 bytes or does not fit
 after upstream's registers: an array of size -1 is a compile error, a cheap static assert.
+
+## Visual style (0.8.1, prototype on Signal Hunt)
+
+Charcoal background, off-white readings, blue-grey labels, teal header and level bar, flat slate
+buttons. Amber and red appear only for input level warnings and for the note why a setup screen
+came back (nothing found, out of range). HOLD is bright, the other states are subdued. No text of
+a limitation or warning was changed.
+
+How it works: every drawing call names a colour by its number (`LCD_BG_COLOR`, ...), and
+`ili9341_set_foreground()` / `ili9341_set_background()` look it up in `config.lcd_palette`. A hook
+there asks `toolkit_color()`, which answers from a second, constant table (`tk_palette`, in flash)
+while the Signal Hunt page is shown, else from `config.lcd_palette`. So upstream's own button code
+draws the side menu in the new colours, no colour of the user's configuration is changed or saved,
+and the classic screens, keypads, form menus, message boxes and other tools look as before.
+Adding a tool to the style means widening the condition in `toolkit_color()` and going through
+that page for warning colours used for other things. A message box on a styled page must be drawn
+with the page switched off, as `hc_out_of_range()` does: upstream draws its text in the button text
+colour on the reading colour, which are the same here.
+
+The level and the "From peak" value use the 16x22 digits of upstream's keypads (`sh_number()`),
+enlarged 2x and 1x, instead of the 10x14 text font enlarged 3x and 2x: less blocky. "From peak" is
+right-aligned and has no plus sign any more (it is never above 0). To pay for part of it, the five
+characters of that font that are never drawn (infinity, dB, plus/minus, keypad symbol, p) are left
+out of the Toolkit build, and the `KP_` numbers after them move up; the other 21 are unchanged.
+
+Also fixed: the "From peak" label was partly covered by its value.
+
+## Resources (0.8.1 Signal Hunt style, against 0411398)
+
+Flash +264 B (238,676 B in all, 6.9 KB still free; 1,964 B above the 5 KiB reserve): colour table
+and hook 92 B (once for all tools), Signal Hunt layout 120 B (lines, bar scale, columns, HOLD),
+keypad digits +288 B, unused characters -236 B. RAM unchanged (heap 4,448 B), no new warnings.
+Upstream, all inside `#ifdef` / `#ifndef TOOLKIT_VERSION`: one hook in `ili9341.c`, the `KP_`
+numbers in `ui.c`, the five characters in `numfont20x22.c`.
 
 ## Resources (0.8.0 display and navigation fixes, against 6a664e3)
 
