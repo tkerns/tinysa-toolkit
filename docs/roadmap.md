@@ -51,6 +51,12 @@ Compiler options give nothing safe: `-falign-functions=16` has no effect at `-Og
 Toolkit code alone saves 8 B, LTO or other flags would change upstream's RF timing and the
 reproducible build.
 
+## Hardware limits for FM and CTCSS
+
+Before any FM deviation or CTCSS feature: the experiments in `docs/hardware-experiments.md`
+(RSSI response speed, timing, slope detection, CTCSS, Bessel null), run on the device after the
+0.7.1 regression test. Measurement capabilities come before Repeater Tools navigation.
+
 ## Bench-test record: 0.4.0 (2026-12-20)
 
 Firmware commit: `584f09c677b2d8359ed3ec2fa38261ae4b421b71`. Both milestone 5 features passed functional bench tests. The distortion classifications are conditional evidence, not proof of harmonic origin or a calibration of the analyzer. No RF measurement is promoted to Validated by these tests. Flash budget reported for the clean-equivalent build: 224,224 B used, approximately 21.0 KB available.
