@@ -123,7 +123,8 @@ a `.bin`/`.hex` byte-identical to the official `tinySA4_v1.4-354-gd17726a` relea
 - Toolkit 0.5.0 (Spectral Purity): 227,032 B flash (+2,808 B), 18.3 KB free, .data +64 B (heap 4,840 B).
   With Attenuator Profiles: 228,824 B flash (+1,792 B), 16.5 KB free, .bss +144 B (heap 4,696 B).
 - Toolkit 0.6.0 (Signal Hunt, peak persistence): 233,920 B flash (+5,096 B), 11.6 KB free, .data +80 B,
-  .bss +80 B (heap 4,536 B).
+  .bss +80 B (heap 4,536 B). Retest fixes (flicker, confirmed detection, persistence): 234,656 B
+  (+736 B), 10.8 KB free, .data +8 B (heap 4,528 B).
 Report the flash/RAM/stack delta of every change against this baseline.
 
 ## Upstream code facts worth knowing

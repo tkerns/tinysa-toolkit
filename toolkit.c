@@ -291,16 +291,30 @@ static freq_t pp_tol(void)                // 2 sweep points, in Hz
   return 2 * get_sweep_frequency(ST_SPAN) / (sweep_points - 1);
 }
 
-static int pp_find(freq_t f, freq_t tol)
+static int pp_bits(uint8_t s)             // in how many sweeps an entry was seen
 {
-  for (int k = 0; k < PP_MAX; k++)
-    if (pp.seen[k] && (f > pp.f[k] ? f - pp.f[k] : pp.f[k] - f) <= tol)
-      return k;
-  return -1;
+  int c = 0;
+  for (; s; s >>= 1)
+    c += s & 1;
+  return c;
 }
 
-// After a valid sweep: age every entry by one sweep, then mark the peaks found (new ones take a
-// free entry; with none free a new peak is not followed).
+// The entry within tol of f; of several (a peak that moved), the one seen most often.
+static int pp_find(freq_t f, freq_t tol)
+{
+  int r = -1;
+  for (int k = 0; k < PP_MAX; k++)
+    if (pp.seen[k] && (f > pp.f[k] ? f - pp.f[k] : pp.f[k] - f) <= tol
+        && (r < 0 || pp_bits(pp.seen[k]) > pp_bits(pp.seen[r])))
+      r = k;
+  return r;
+}
+
+// After a valid sweep: age every entry by one sweep, then mark the peaks found. A new peak takes
+// the entry seen least often (a free one first), never one marked in this sweep: so every peak
+// of the sweep (at most PP_MAX) is followed and counts itself, and a peak on screen shows 1/5
+// or more. (In the first 0.6.0 build a new peak found no free entry once noise peaks had taken
+// them all, and showed 0/5.)
 static void pp_update(const uint16_t *idx, int n)
 {
   const freq_t tol = pp_tol();
@@ -310,7 +324,9 @@ static void pp_update(const uint16_t *idx, int n)
     const freq_t f = getFrequency(idx[j]);
     int k = pp_find(f, tol);
     if (k < 0)
-      for (k = PP_MAX - 1; k >= 0 && pp.seen[k]; k--) ;
+      for (int i = 0; i < PP_MAX; i++)    // the least seen entry not marked in this sweep
+        if (!(pp.seen[i] & 1) && (k < 0 || pp_bits(pp.seen[i]) < pp_bits(pp.seen[k])))
+          k = i;
     if (k >= 0) {
       pp.seen[k] |= 1;
       pp.f[k] = f;
@@ -318,13 +334,10 @@ static void pp_update(const uint16_t *idx, int n)
   }
 }
 
-static int pp_count(uint16_t i)           // in how many of the last 5 sweeps the peak at point i was seen
+static int pp_count(uint16_t i)           // in how many of the last 5 sweeps, this one included
 {
   const int k = pp_find(getFrequency(i), pp_tol());
-  int c = 0;
-  for (unsigned s = k < 0 ? 0 : pp.seen[k]; s; s >>= 1)
-    c += s & 1;
-  return c;
+  return k < 0 ? 0 : pp_bits(pp.seen[k]);
 }
 
 // ---- Signal Hunt -------------------------------------------------------------------------------
@@ -344,12 +357,13 @@ static int pp_count(uint16_t i)           // in how many of the last 5 sweeps th
 #define SH_ZERO_RBW   100                 // x10 kHz: 10 kHz RBW in zero span (auto would be 600)
 #define SH_BAR_DB     100.0f              // the bar spans 100 dB: -120 .. -20 dBm, -170 .. -70 dBm/Hz
 #define SH_BAR_W      384                 // pixels
+#define SH_CONFIRM    3                   // NARROW: detections in a row before a level is shown
 
 static struct {
   bool     on;                            // the page is Signal Hunt
   bool     broad;                         // BROAD instead of NARROW
   bool     zero;                          // NARROW in zero span
-  bool     acquired;                      // NARROW: the signal was found since the setup
+  uint8_t  hits;                          // NARROW: detections in a row near each other
   bool     peak_ok;                       // a peak is held
   bool     snap;                          // the settings for the peak comparison are taken
   bool     lna;                           // those settings: LNA,
@@ -360,6 +374,7 @@ static struct {
   const char *name;                       // BROAD: the band name, or "Custom"
   freq_t   bstart, bstop;                 // BROAD: the range
   freq_t   start, stop;                   // the sweep as set up
+  freq_t   cand;                          // NARROW: where the last detection was
   float    level;                         // NARROW: dBm, BROAD: dBm/Hz, at the input
   float    peak;                          // highest level since the reset
   float    floor;                         // NARROW: noise floor, dBm at the input
@@ -552,6 +567,16 @@ static bool toolkit_full_screen(void)
       && menu_stack[menu_current_level] == (sh.on ? menu_toolkit_hunt : menu_toolkit_harm);
 }
 
+// After a setup that only re-centres the sweep the page shows the same things: no full redraw,
+// which would clear it (flicker). reset_settings() asks for one (REDRAW_AREA); the spectrum, if it
+// is shown instead of the page, still gets it.
+static void hc_quiet(void)
+{
+  hc.full = hc.menu_dirty = false;
+  if (toolkit_full_screen())
+    redraw_request &= ~REDRAW_AREA;
+}
+
 static void hc_set_state(uint8_t state)
 {
   hc.state = state;
@@ -729,6 +754,7 @@ static void sp_analyze(void)
   if (!sp.clamped && off * 10 > span) {
     hc_measure((hc.f_meas + 50) / 100 * 100);
     sp.acquired = true;
+    hc_quiet();                           // no full redraw: nothing on the page moves
     return;
   }
   // Excluded: the carrier +/-5 RBW, then further out as long as the skirt still falls (a rise of
@@ -776,7 +802,7 @@ static void sh_narrow(freq_t f)
   }
   set_sweep_points(SH_POINTS);
   hc.f0 = hc.f_meas = f;
-  sh.acquired = false;
+  sh.hits = 0;
   sh_start();
 }
 
@@ -856,21 +882,38 @@ static void sh_analyze(void)
     sh.level = sh.max;                    // the strongest of the time samples
     hc.valid = true;
   } else {
-    const int ic = tk_track(sh.start, sh.stop, sh.acquired);   // the lock of Spectral Purity
+    // Detected: the strongest point near the reference hc.f_meas (the frequency given, then the
+    // last confirmed one), 6 dB above the floor; +/-10 % of the points while searching, +/-3
+    // points once confirmed (tk_track, the lock of Spectral Purity). A detection counts only
+    // after SH_CONFIRM of them in a row, each within 3 points of the one before: noise peaks
+    // jump around, a signal stays. Only a confirmed signal moves the reference, so when the
+    // signal goes, the search stays where it was and finds it there when it comes back.
+    const int ic = tk_track(sh.start, sh.stop, sh.hits >= SH_CONFIRM);
     sh.floor = hc_input_level(floor);
-    if (ic < 0 || v[ic] < floor + HC_DETECT_DB)
+    if (ic < 0 || v[ic] < floor + HC_DETECT_DB) {
+      sh.hits = 0;
       return;                             // not detected: no level (the page says so)
+    }
     markers[0].index = ic;
     interpolate_maximum(0);               // upstream's peak interpolation, also for SPECTRUM
-    hc.f_meas = markers[0].frequency;
-    hc.f0 = (hc.f_meas + 50) / 100 * 100; // MODE and SPAN set up around it again
+    const freq_t f = markers[0].frequency, near = 3 * (sh.stop - sh.start) / last;
+    if (sh.hits && (f > sh.cand ? f - sh.cand : sh.cand - f) > near)
+      sh.hits = 0;                        // somewhere else: start counting again
+    sh.cand = f;
+    if (sh.hits < SH_CONFIRM)
+      sh.hits++;
+    if (sh.hits < SH_CONFIRM)
+      return;                             // not confirmed yet: no level, no tone
+    hc.f_meas = f;
+    hc.f0 = (f + 50) / 100 * 100;         // MODE and SPAN set up around it again
     sh.level = hc_input_level(v[ic]);
-    hc.valid = sh.acquired = true;
+    hc.valid = true;
     const freq_t centre = (sh.start + sh.stop) / 2;
-    if ((hc.f_meas > centre ? hc.f_meas - centre : centre - hc.f_meas) * 4 > sh.stop - sh.start) {
-      hc_measure(hc.f0);                  // drifted more than 50 kHz: centre it again
-      sh.acquired = true;
+    if ((f > centre ? f - centre : centre - f) * 4 > sh.stop - sh.start) {
+      hc_measure(hc.f0);                  // drifted more than 50 kHz: centre it again,
+      sh.hits = SH_CONFIRM;               // still confirmed,
       sh.note = "range";
+      hc_quiet();                         // and no full redraw: nothing on the page moves
       return;
     }
   }
@@ -1227,18 +1270,42 @@ static void hc_fill(int y, int h)
   ili9341_fill(0, y, HC_W, h);
 }
 
-static void hc_text(int x, int y, uint16_t fg, const char *s)
+// Draw a text at x, then clear from its end to x_end (0: nothing). Values that change every sweep
+// are drawn over the old text this way: clearing first and drawing then shows the place empty
+// for a moment, which is the flicker. size 0: the small bold font, 1..3: the 10x14 font scaled.
+// Returns where the text ends.
+static int hc_put(int x, int y, uint16_t fg, const char *s, int size, int x_end)
 {
+  int h = size * wFONT_GET_HEIGHT;
   ili9341_set_foreground(fg);
   ili9341_set_background(LCD_BG_COLOR);
-  ili9341_drawstring_10x14(s, x, y);
+  if (size)
+    x = ili9341_drawstring_size(s, x, y, size, HC_W);
+  else {
+    ili9341_drawstring_7x13(s, x, y);
+    while (*s)
+      x += bFONT_GET_WIDTH((uint8_t)*s++);
+    h = bFONT_GET_HEIGHT;
+  }
+  if (x < x_end)
+    ili9341_fill(x, y, x_end - x, h);
+  return x;
+}
+
+// Short forms (fewer arguments at the many call sites, less flash)
+static void hc_text(int x, int y, uint16_t fg, const char *s)
+{
+  hc_put(x, y, fg, s, 1, 0);
 }
 
 static void hc_small(int x, int y, uint16_t fg, const char *s)
 {
-  ili9341_set_foreground(fg);
-  ili9341_set_background(LCD_BG_COLOR);
-  ili9341_drawstring_7x13(s, x, y);
+  hc_put(x, y, fg, s, 0, 0);
+}
+
+static void hc_line(int y, uint16_t fg, const char *s, int size)   // a whole line from the left
+{
+  hc_put(8, y, fg, s, size, HC_W);
 }
 
 // "146.5200 MHz": freq_t is 64 bit, so print MHz and the fraction as two 32 bit numbers.
@@ -1257,15 +1324,26 @@ static int hc_width(const char *s)
   return w;
 }
 
+// A big number, right-aligned to x_r so that its unit can stay in one place: the part left of
+// it, where nothing is drawn, is cleared, the number drawn over the old one.
+static void hc_big(int x_r, int y, uint16_t fg, const char *s, int size)
+{
+  int x = x_r - size * hc_width(s);
+  if (x < 8)
+    x = 8;
+  ili9341_set_background(LCD_BG_COLOR);
+  ili9341_fill(0, y, x, size * wFONT_GET_HEIGHT);
+  hc_put(x, y, fg, s, size, 0);
+}
+
+#define HC_FREQ_R     214                 // right end of the big frequency ("5400.0000" fits)
+
 static void hc_draw_big_freq(freq_t f, uint16_t fg)
 {
   char buf[16];
-  hc_fill(HC_BIG_Y, 30);
   hc_format_freq(buf, sizeof buf, f, "");
-  ili9341_set_foreground(fg);
-  ili9341_set_background(LCD_BG_COLOR);
-  int x = ili9341_drawstring_size(buf, 8, HC_BIG_Y, 2, HC_W);
-  ili9341_drawstring_10x14("MHz", x + 8, HC_BIG_Y + 12);
+  hc_big(HC_FREQ_R, HC_BIG_Y, fg, buf, 2);
+  hc_put(HC_FREQ_R + 8, HC_BIG_Y + 12, fg, "MHz", 1, 0);
 }
 
 // Input level warnings, from the measured level of the fundamental at the input connector.
@@ -1304,13 +1382,27 @@ static void hc_source_text(char *buf, int size, float input, const char *unit)
 #define SH_LINE_Y     166
 #define SH_SRC_Y      206
 
+#define SH_NUM_R      194                 // right end of the big level ("-170.0" fits)
+
+// One piece [a, b) of the bar: the level colour left of w, the empty colour right of it.
+static void sh_bar_part(int a, int b, int w)
+{
+  const int m = w < a ? a : w > b ? b : w;
+  ili9341_set_background(LCD_M_NOISE);
+  if (m > a)
+    ili9341_fill(8 + a, SH_BAR_Y, m - a, SH_BAR_H);
+  ili9341_set_background(LCD_GRID_COLOR);
+  if (b > m)
+    ili9341_fill(8 + m, SH_BAR_Y, b - m, SH_BAR_H);
+}
+
 static void sh_draw(void)
 {
   char buf[64], o1[16], o2[16];
   const bool v = hc.valid, measuring = hc.sweeps < 2;
   const char *unit = sh.broad ? "dBm/Hz" : "dBm";
-  // Each part is cleared just before it is drawn (one big clear would flicker)
-  hc_fill(SH_INFO_Y, 18);
+  // Every part is drawn over the old one, only the rest of its line is cleared (hc_put): no
+  // flicker, also at the many updates a second of zero span.
   if (sh.broad) {
     hc_format_freq(o1, sizeof o1, sh.start, "");
     hc_format_freq(o2, sizeof o2, sh.stop, " MHz");
@@ -1319,37 +1411,32 @@ static void sh_draw(void)
     hc_format_freq(o1, sizeof o1, hc.f_meas, " MHz");
     plot_printf(buf, sizeof buf, "%s%s", o1, sh.zero ? "   zero span" : v ? "   tracking" : "   searching");
   }
-  hc_text(8, SH_INFO_Y, LCD_FG_COLOR, buf);
-  // The level, big
+  hc_line(SH_INFO_Y, LCD_FG_COLOR, buf, 1);
+  // The level, big, right-aligned: the unit stays in its place
   plot_printf(buf, sizeof buf, v ? "%.1f" : "---", sh.level);
-  hc_fill(SH_BIG_Y, 42);
-  ili9341_set_foreground(v ? LCD_FG_COLOR : LCD_DARK_GREY);
-  ili9341_set_background(LCD_BG_COLOR);
-  int x = ili9341_drawstring_size(buf, 8, SH_BIG_Y, 3, HC_W);
-  hc_text(x + 10, SH_BIG_Y + 26, LCD_FG_COLOR, unit);
-  hc_small(x + 10, SH_BIG_Y + 6, LCD_DARK_GREY, "at the input");
-  // The bar (-120 .. -20 dBm, or -170 .. -70 dBm/Hz) and the peak mark
+  hc_big(SH_NUM_R, SH_BIG_Y, v ? LCD_FG_COLOR : LCD_DARK_GREY, buf, 3);
+  hc_text(SH_NUM_R + 10, SH_BIG_Y + 26, LCD_FG_COLOR, unit);
+  hc_small(SH_NUM_R + 10, SH_BIG_Y + 6, LCD_DARK_GREY, "at the input");
+  // The bar (-120 .. -20 dBm, or -170 .. -70 dBm/Hz) and the peak mark, each pixel drawn once
   const int w = v ? sh_bar_x(sh.level) : 0;
-  ili9341_set_background(LCD_M_NOISE);
-  ili9341_fill(8, SH_BAR_Y, w, SH_BAR_H);
-  ili9341_set_background(LCD_GRID_COLOR);
-  ili9341_fill(8 + w, SH_BAR_Y, SH_BAR_W - w, SH_BAR_H);
   if (sh.peak_ok) {
     int p = sh_bar_x(sh.peak);
+    if (p > SH_BAR_W - 3)
+      p = SH_BAR_W - 3;
+    sh_bar_part(0, p, w);
     ili9341_set_background(LCD_TRACE_1_COLOR);
-    ili9341_fill(8 + (p > SH_BAR_W - 3 ? SH_BAR_W - 3 : p), SH_BAR_Y, 3, SH_BAR_H);
-  }
+    ili9341_fill(8 + p, SH_BAR_Y, 3, SH_BAR_H);
+    sh_bar_part(p + 3, SH_BAR_W, w);
+  } else
+    sh_bar_part(0, SH_BAR_W, w);
   // Relative to the peak, big: the number that matters when turning an antenna
-  hc_fill(SH_PEAK_Y, 28);
   hc_text(8, SH_PEAK_Y + 7, LCD_DARK_GREY, "From peak");
   plot_printf(buf, sizeof buf, v && sh.peak_ok ? "%+.1f dB" : "--", sh.level - sh.peak);
-  ili9341_set_foreground(LCD_FG_COLOR);
-  ili9341_set_background(LCD_BG_COLOR);
-  ili9341_drawstring_size(buf, 100, SH_PEAK_Y, 2, HC_W);
-  if (sh.peak_ok) {
+  hc_put(100, SH_PEAK_Y, LCD_FG_COLOR, buf, 2, 270);
+  buf[0] = 0;
+  if (sh.peak_ok)
     plot_printf(buf, sizeof buf, "Peak %.1f", sh.peak);
-    hc_text(270, SH_PEAK_Y + 7, LCD_FG_COLOR, buf);
-  }
+  hc_put(270, SH_PEAK_Y + 7, LCD_FG_COLOR, buf, 1, HC_W);
   // Details
   uint16_t fg = LCD_FG_COLOR;
   buf[0] = 0;
@@ -1372,33 +1459,31 @@ static void sh_draw(void)
     fg = LCD_LOW_BAT_COLOR;
     plot_printf(buf, sizeof buf, "NOT DETECTED: floor %.1f dBm", sh.floor);
   }
-  hc_fill(SH_LINE_Y, SH_SRC_Y + 14 - SH_LINE_Y);
-  if (sh.broad)
-    hc_small(8, SH_LINE_Y + 2, fg, buf);  // the longer peak line in the small font
+  if (sh.broad)                           // the longer peak line in the small font
+    hc_line(SH_LINE_Y + 2, fg, buf, 0);
   else
-    hc_text(8, SH_LINE_Y, fg, buf);
+    hc_line(SH_LINE_Y, fg, buf, 1);
   if (v)
     hc_source_text(buf, sizeof buf, sh.level, unit);
   else
     plot_printf(buf, sizeof buf, "EXT GAIN %+.1f dB", setting.external_gain);
-  hc_small(8, SH_SRC_Y, LCD_DARK_GREY, buf);
+  hc_line(SH_SRC_Y, LCD_DARK_GREY, buf, 0);
   // Footer: settings (or why the peak was reset), then warnings or the limits of the reading
-  hc_fill(HC_FOOT_Y, 3 * HC_FOOT_H);
   if (sh.note)
     plot_printf(buf, sizeof buf, "Peak reset: %s changed.  RBW %.1f kHz", sh.note, actual_rbw_x10 / 10.0f);
   else
     plot_printf(buf, sizeof buf, "RBW %.1f kHz  %sATT %.1f dB  sweep %d%s", actual_rbw_x10 / 10.0f,
                 sh.broad ? "" : sh.zero ? "zero span  " : "span 200 kHz  ", get_attenuation(),
                 hc.sweeps, hc.sweeps == 255 ? "+" : "");
-  hc_small(8, HC_FOOT_Y, sh.note ? LCD_TRACE_1_COLOR : LCD_DARK_GREY, buf);
+  hc_line(HC_FOOT_Y, sh.note ? LCD_TRACE_1_COLOR : LCD_DARK_GREY, buf, 0);
   uint16_t color = LCD_DARK_GREY;
   const char *warn = measuring ? NULL : hc_warning(sh.max, &color);
-  hc_small(8, HC_FOOT_Y + HC_FOOT_H, color, warn ? warn : sh.broad
-           ? "Estimated median noise density, not total power."
-           : "Level: strongest point at the signal, at input.");
-  hc_small(8, HC_FOOT_Y + 2 * HC_FOOT_H, warn ? color : LCD_DARK_GREY, warn
-           ? "Software cannot protect the input. Reduce the level."
-           : "Auto attenuation and warnings do not protect it.");
+  hc_line(HC_FOOT_Y + HC_FOOT_H, color, warn ? warn : sh.broad
+          ? "Estimated median noise density, not total power."
+          : "Level: strongest point at the signal, at input.", 0);
+  hc_line(HC_FOOT_Y + 2 * HC_FOOT_H, warn ? color : LCD_DARK_GREY, warn
+          ? "Software cannot protect the input. Reduce the level."
+          : "Auto attenuation and warnings do not protect it.", 0);
 }
 
 // The two level lines (fundamental at the input, at the source) and the warning footer lines.
@@ -1406,25 +1491,24 @@ static void sh_draw(void)
 static void hc_draw_levels(float input, bool known)
 {
   char buf[64];
-  hc_fill(HC_LINE_A_Y, 2 * 18);
-  if (known) {
+  buf[0] = 0;
+  if (known)
     plot_printf(buf, sizeof buf, "Fundamental at input: %.1f dBm", input);
-    hc_text(8, HC_LINE_A_Y, LCD_FG_COLOR, buf);
+  hc_line(HC_LINE_A_Y, LCD_FG_COLOR, buf, 1);
+  if (known)
     hc_source_text(buf, sizeof buf, input, "dBm");
-  } else {
+  else
     plot_printf(buf, sizeof buf, "EXT GAIN %+.1f dB", setting.external_gain);
-  }
-  hc_small(8, HC_LINE_B_Y, LCD_DARK_GREY, buf);
+  hc_line(HC_LINE_B_Y, LCD_DARK_GREY, buf, 0);
   uint16_t color = LCD_DARK_GREY;
   const char *w = known ? hc_warning(input, &color) : NULL;
-  hc_fill(HC_FOOT_Y + HC_FOOT_H, 2 * HC_FOOT_H);
-  hc_small(8, HC_FOOT_Y + HC_FOOT_H, color, w ? w : sp.on
-           ? "dBc: relative to the carrier. No pass/fail."
-           : "dBc: level relative to the measured fundamental.");
-  hc_small(8, HC_FOOT_Y + 2 * HC_FOOT_H, w ? color : LCD_DARK_GREY,
-           w ? "Software cannot protect the input. Reduce the level."
-             : sp.on ? "Includes the analyzer's own phase noise and spurs."
-             : "Other signals add to the total input power.");
+  hc_line(HC_FOOT_Y + HC_FOOT_H, color, w ? w : sp.on
+          ? "dBc: relative to the carrier. No pass/fail."
+          : "dBc: level relative to the measured fundamental.", 0);
+  hc_line(HC_FOOT_Y + 2 * HC_FOOT_H, w ? color : LCD_DARK_GREY,
+          w ? "Software cannot protect the input. Reduce the level."
+          : sp.on ? "Includes the analyzer's own phase noise and spurs."
+          : "Other signals add to the total input power.", 0);
 }
 
 static void hc_draw_row(int k)
@@ -1435,60 +1519,61 @@ static void hc_draw_row(int k)
   const int y = HC_ROW_Y + k * HC_ROW_H;
   const bool known = hc.valid || h->status == HC_OUT_OF_RANGE;
   const uint16_t fg = (known && h->status >= HC_APPROX) ? LCD_FG_COLOR : LCD_DARK_GREY;
-  hc_fill(y, HC_ROW_H);
+  // Columns drawn over the old ones, each clearing up to the next column (hc_put)
   plot_printf(buf, sizeof buf, "H%d", n);
-  hc_text(8, y + 3, fg, buf);
+  hc_put(8, y + 3, fg, buf, 1, HC_COL_FREQ);
   if (dc.phase == DC_DONE && h->status != HC_OUT_OF_RANGE) {
     // Distortion check result: the baseline dBc (when it was clearly measured in every
     // baseline sweep of a complete check), then the verdict and the change with the step.
     const bool have = dc.note == NULL && (dc.ok & (1 << k));
     const freq_t f = hc.f_meas * n;
     plot_printf(buf, sizeof buf, "%u.%03u MHz", (uint32_t)(f / 1000000), (uint32_t)((f % 1000000) / 1000));
-    hc_text(HC_COL_FREQ, y + 3, have ? LCD_FG_COLOR : LCD_DARK_GREY, buf);
+    hc_put(HC_COL_FREQ, y + 3, have ? LCD_FG_COLOR : LCD_DARK_GREY, buf, 1, HC_COL_LEVEL);
     if (have)
       plot_printf(buf, sizeof buf, "%.1f dBc", dc.sum[0][k] / DC_SWEEPS);
     else
       plot_printf(buf, sizeof buf, "--");
-    hc_text(HC_COL_LEVEL, y + 3, have ? LCD_FG_COLOR : LCD_DARK_GREY, buf);
-    switch (dc.result[k]) {
-    case DC_STABLE:
+    hc_put(HC_COL_LEVEL, y + 3, have ? LCD_FG_COLOR : LCD_DARK_GREY, buf, 1, HC_BAR_X);
+    uint16_t c = LCD_DARK_GREY;
+    plot_printf(buf, sizeof buf, "inconclusive");
+    if (dc.result[k] == DC_STABLE) {
       plot_printf(buf, sizeof buf, "stable %+.1f", dc.sum[1][k]);
-      hc_small(HC_BAR_X, y + 5, LCD_FG_COLOR, buf);
-      break;
-    case DC_SUSPECT:
+      c = LCD_FG_COLOR;
+    } else if (dc.result[k] == DC_SUSPECT) {
       plot_printf(buf, sizeof buf, "SUSPECT %+.1f", dc.sum[1][k]);
-      hc_small(HC_BAR_X, y + 5, LCD_TRACE_1_COLOR, buf);
-      break;
-    default:
-      hc_small(HC_BAR_X, y + 5, LCD_DARK_GREY, "inconclusive");
-      break;
+      c = LCD_TRACE_1_COLOR;
     }
+    hc_put(HC_BAR_X, y + 5, c, buf, 0, HC_W);
     return;
   }
   const freq_t f = (hc.valid ? hc.f_meas : hc.f0) * n;
   plot_printf(buf, sizeof buf, "%u.%03u MHz", (uint32_t)(f / 1000000), (uint32_t)((f % 1000000) / 1000));
-  hc_text(HC_COL_FREQ, y + 3, fg, buf);
+  // No number without a valid fundamental: the frequency clears the rest of the row
+  hc_put(HC_COL_FREQ, y + 3, fg, buf, 1, hc.valid || h->status == HC_OUT_OF_RANGE ? HC_COL_LEVEL : HC_W);
   if (h->status == HC_OUT_OF_RANGE) {
-    hc_text(HC_COL_LEVEL, y + 3, fg, config.ultra ? "out of range" : "needs ULTRA");
+    hc_put(HC_COL_LEVEL, y + 3, fg, config.ultra ? "out of range" : "needs ULTRA", 1, HC_W);
     return;
   }
   if (!hc.valid)
-    return;                               // no number without a valid fundamental
+    return;
   if (h->status == HC_NOT_DETECTED) {
     // Not a measured value: the level a harmonic would have needed to be detected here.
     plot_printf(buf, sizeof buf, "N/D  (thr. %.0f dBc)", h->floor + HC_DETECT_DB - hc.in0);
-    hc_text(HC_COL_LEVEL, y + 3, fg, buf);
+    hc_put(HC_COL_LEVEL, y + 3, fg, buf, 1, HC_W);
     return;
   }
   const float dbc = h->level - hc.in0;
   plot_printf(buf, sizeof buf, "%s%.1f dBc%s", h->status == HC_APPROX ? "~" : "", dbc, h->lo_harmonic ? " *" : "");
-  hc_text(HC_COL_LEVEL, y + 3, fg, buf);
+  hc_put(HC_COL_LEVEL, y + 3, fg, buf, 1, HC_BAR_X);
+  // The bar, as high as the text: it covers whatever an N/D text left in its column
   int w = (int)((dbc + HC_BAR_W) + 0.5f); // 1 pixel per dB: 0 dBc full, -96 dBc empty
   if (w > HC_BAR_W) w = HC_BAR_W;
-  if (w > 0) {
-    ili9341_set_background(LCD_M_NOISE);
-    ili9341_fill(HC_BAR_X, y + 5, w, HC_ROW_H - 10);
-  }
+  if (w < 0) w = 0;
+  ili9341_set_background(LCD_M_NOISE);
+  if (w)
+    ili9341_fill(HC_BAR_X, y + 3, w, wFONT_GET_HEIGHT);
+  ili9341_set_background(LCD_BG_COLOR);
+  ili9341_fill(HC_BAR_X + w, y + 3, HC_W - HC_BAR_X - w, wFONT_GET_HEIGHT);
 }
 
 // Footer while a distortion check runs or its result is shown (the line above the warnings).
@@ -1496,7 +1581,6 @@ static void dc_draw_footer(void)
 {
   char buf[64];
   const float a = dc.saved_x2 / 2.0f, b = (dc.saved_x2 + dc.step_x2) / 2.0f;
-  hc_fill(HC_FOOT_Y, HC_FOOT_H);
   if (dc.phase == DC_BASE)
     plot_printf(buf, sizeof buf, "Distortion check: baseline, attenuation %.1f dB", a);
   else if (dc.phase == DC_TEST)
@@ -1504,16 +1588,12 @@ static void dc_draw_footer(void)
   else
     plot_printf(buf, sizeof buf, "Check +%.1f dB (%.1f to %.1f dB), %s", b - a, a, b,
                 dc.restored ? "restored" : "not restored");
-  hc_small(8, HC_FOOT_Y, LCD_FG_COLOR, buf);
+  hc_line(HC_FOOT_Y, LCD_FG_COLOR, buf, 0);
   if (dc.phase != DC_DONE)
     return;
-  hc_fill(HC_FOOT_Y + HC_FOOT_H, 2 * HC_FOOT_H);
-  if (dc.note) {
-    hc_small(8, HC_FOOT_Y + HC_FOOT_H, LCD_TRACE_1_COLOR, dc.note);
-  } else {
-    hc_small(8, HC_FOOT_Y + HC_FOOT_H, LCD_DARK_GREY, "SUSPECT: suspected analyzer distortion, not proof.");
-  }
-  hc_small(8, HC_FOOT_Y + 2 * HC_FOOT_H, LCD_DARK_GREY, "stable: consistent with an input harmonic, not proof.");
+  hc_line(HC_FOOT_Y + HC_FOOT_H, dc.note ? LCD_TRACE_1_COLOR : LCD_DARK_GREY,
+          dc.note ? dc.note : "SUSPECT: suspected analyzer distortion, not proof.", 0);
+  hc_line(HC_FOOT_Y + 2 * HC_FOOT_H, LCD_DARK_GREY, "stable: consistent with an input harmonic, not proof.", 0);
 }
 
 static const char * const sp_span_text[3] = { "200 kHz", "2 MHz", "20 MHz" };
@@ -1532,8 +1612,6 @@ static void sp_draw_measure(void)
   char buf[64], o1[16], o2[16];
   hc_draw_big_freq(hc.valid ? hc.f_meas : hc.f0, hc.valid ? LCD_FG_COLOR : LCD_DARK_GREY);
   hc_draw_levels(hc.in0, hc.valid);
-  hc_fill(HC_ROW_Y, (SP_PEAKS + 1) * HC_ROW_H);
-  hc_fill(HC_FOOT_Y, HC_FOOT_H);
   if (sp.clamped) {                       // the actual range, not the chosen span
     hc_format_freq(o1, sizeof o1, sp.start, "");
     hc_format_freq(o2, sizeof o2, sp.stop, "");
@@ -1541,37 +1619,42 @@ static void sp_draw_measure(void)
   } else
     plot_printf(buf, sizeof buf, "RBW %.1f kHz   span %s   sweep %d%s", actual_rbw_x10 / 10.0f,
                 sp_span_text[sp.span], hc.sweeps, hc.sweeps == 255 ? "+" : "");
-  hc_small(8, HC_FOOT_Y, sp.clamped ? LCD_TRACE_1_COLOR : LCD_DARK_GREY, buf);
-  if (!hc.valid) {
-    if (hc.sweeps < 2)
-      hc_text(8, HC_ROW_Y + 3, LCD_FG_COLOR, "Measuring ...");
-    else
-      hc_text(8, HC_ROW_Y + 3, LCD_LOW_BAT_COLOR, "CARRIER NOT FOUND: no results.");
+  hc_line(HC_FOOT_Y, sp.clamped ? LCD_TRACE_1_COLOR : LCD_DARK_GREY, buf, 0);
+  if (!hc.valid) {                        // the message in the first row, the others cleared
+    hc_line(HC_ROW_Y + 3, hc.sweeps < 2 ? LCD_FG_COLOR : LCD_LOW_BAT_COLOR,
+            hc.sweeps < 2 ? "Measuring ..." : "CARRIER NOT FOUND: no results.", 1);
+    hc_fill(HC_ROW_Y + HC_ROW_H, SP_PEAKS * HC_ROW_H);
     return;
   }
+  // Rows drawn over the old ones, each column clearing up to the next (hc_put)
   for (int k = 0; k < sp.n; k++) {
     // Recurring peaks (seen in 3 of the last 5 sweeps) white, unconfirmed ones grey
     const int y = HC_ROW_Y + k * HC_ROW_H + 3, seen = pp_count(sp.idx[k]);
     const uint16_t fg = seen >= PP_RECUR ? LCD_FG_COLOR : LCD_DARK_GREY;
     const freq_t f = getFrequency(sp.idx[k]);
     plot_printf(buf, sizeof buf, "%d", k + 1);
-    hc_text(8, y, fg, buf);
+    hc_put(8, y, fg, buf, 1, SP_COL_FREQ);
     hc_format_freq(buf, sizeof buf, f, "");
-    hc_text(SP_COL_FREQ, y, fg, buf);
+    hc_put(SP_COL_FREQ, y, fg, buf, 1, SP_COL_OFFSET);
     sp_format_offset(buf, sizeof buf, (int32_t)(f - hc.f_meas));
-    hc_text(SP_COL_OFFSET, y, fg, buf);
+    hc_put(SP_COL_OFFSET, y, fg, buf, 1, SP_COL_LEVEL);
     plot_printf(buf, sizeof buf, "%.1f", sp.level[k] - hc.in0);   // dBc, as the column header
-    hc_text(SP_COL_LEVEL, y, fg, buf);
+    hc_put(SP_COL_LEVEL, y, fg, buf, 1, SP_COL_SEEN);
     plot_printf(buf, sizeof buf, "%d/5", seen);
-    hc_small(SP_COL_SEEN, y + 2, fg, buf);
+    hc_put(SP_COL_SEEN, y + 2, fg, buf, 0, HC_W);
   }
-  if (sp.n < SP_PEAKS)
-    hc_text(SP_COL_FREQ, HC_ROW_Y + sp.n * HC_ROW_H + 3, LCD_DARK_GREY, "No additional peaks detected.");
+  if (sp.n < SP_PEAKS) {
+    const int y = HC_ROW_Y + sp.n * HC_ROW_H;
+    hc_put(8, y + 3, LCD_DARK_GREY, "", 1, SP_COL_FREQ);
+    hc_put(SP_COL_FREQ, y + 3, LCD_DARK_GREY, "No additional peaks detected.", 1, HC_W);
+    if (sp.n < SP_PEAKS - 1)
+      hc_fill(y + HC_ROW_H, (SP_PEAKS - 1 - sp.n) * HC_ROW_H);
+  }
   // What was left out: the actual boundaries of the excluded carrier zone
   sp_format_offset(o1, sizeof o1, (int32_t)(getFrequency(sp.ex_lo) - hc.f_meas));
   sp_format_offset(o2, sizeof o2, (int32_t)(getFrequency(sp.ex_hi) - hc.f_meas));
   plot_printf(buf, sizeof buf, "Carrier excluded %s .. %s%s", o1, o2, sp.capped ? "  (skirt limit hit)" : "");
-  hc_small(8, HC_ROW_Y + SP_PEAKS * HC_ROW_H + 5, sp.capped ? LCD_TRACE_1_COLOR : LCD_DARK_GREY, buf);
+  hc_line(HC_ROW_Y + SP_PEAKS * HC_ROW_H + 5, sp.capped ? LCD_TRACE_1_COLOR : LCD_DARK_GREY, buf, 0);
 }
 
 static void hc_draw_measure(void)
@@ -1589,46 +1672,38 @@ static void hc_draw_measure(void)
     dc_draw_footer();
     return;
   }
-  if (hc.valid) {
-    hc_draw_big_freq(hc.f_meas, LCD_FG_COLOR);
-  } else {
-    hc_draw_big_freq(hc.f0, LCD_DARK_GREY);
-  }
+  hc_draw_big_freq(hc.valid ? hc.f_meas : hc.f0, hc.valid ? LCD_FG_COLOR : LCD_DARK_GREY);
   hc_draw_levels(hc.in0, hc.valid);
+  for (int k = 0; k < HC_HARMONICS; k++)
+    hc_draw_row(k);                       // without a valid fundamental: no levels
   if (!hc.valid) {                        // a message in place of the harmonic levels
-    for (int k = 0; k < HC_HARMONICS; k++)
-      hc_draw_row(k);                     // numbers and frequencies only, no levels
-    hc_fill(HC_FOOT_Y, HC_FOOT_H);
-    if (hc.sweeps < 2) {
-      hc_small(8, HC_FOOT_Y, LCD_FG_COLOR, "Measuring ...");
-    } else {
-      hc_small(8, HC_FOOT_Y, LCD_LOW_BAT_COLOR, "FUNDAMENTAL NOT FOUND: no harmonic results.");
-    }
+    hc_line(HC_FOOT_Y, hc.sweeps < 2 ? LCD_FG_COLOR : LCD_LOW_BAT_COLOR, hc.sweeps < 2
+            ? "Measuring ..." : "FUNDAMENTAL NOT FOUND: no harmonic results.", 0);
     return;
   }
-  for (int k = 0; k < HC_HARMONICS; k++)
-    hc_draw_row(k);
   if (dc_running()) {
     dc_draw_footer();
     return;
   }
-  hc_fill(HC_FOOT_Y, HC_FOOT_H);
   plot_printf(buf, sizeof buf, "RBW %.1f kHz   bands +/-100 kHz   sweep %d%s",
               actual_rbw_x10 / 10.0f, hc.sweeps, hc.sweeps == 255 ? "+" : "");
-  hc_small(8, HC_FOOT_Y, LCD_DARK_GREY, buf);
+  hc_line(HC_FOOT_Y, LCD_DARK_GREY, buf, 0);
 }
 
 static void hc_draw(bool full)
 {
   char buf[64];
-  if (full)
+  if (full) {
     hc_fill(0, LCD_HEIGHT);
-  // Header: title and what the measurement is doing
+    ili9341_set_background(LCD_BRIGHT_COLOR_BLUE);
+    ili9341_fill(0, 0, HC_W, HC_HEADER_H);
+  }
+  // Header: title and what the measurement is doing, drawn over the blue bar (no clear, no
+  // flicker); between them the end of a longer old status is painted blue.
+  const char *title = sh.on ? "SIGNAL HUNT" : sp.on ? "SPECTRAL PURITY" : "HARMONIC CHECK", *status;
   ili9341_set_background(LCD_BRIGHT_COLOR_BLUE);
-  ili9341_fill(0, 0, HC_W, HC_HEADER_H);
   ili9341_set_foreground(LCD_FG_COLOR);
-  ili9341_drawstring_10x14(sh.on ? "SIGNAL HUNT" : sp.on ? "SPECTRAL PURITY" : "HARMONIC CHECK", 8, 5);
-  const char *status;
+  ili9341_drawstring_10x14(title, 8, 5);
   switch (hc.state) {
   case HC_FIND_WIDE:
   case HC_FIND_ZOOM: status = "SEARCHING"; break;
@@ -1639,9 +1714,12 @@ static void hc_draw(bool full)
     break;
   default:           status = sh.on ? "SET UP" : "SET FUNDAMENTAL"; break;
   }
+  const int xt = 8 + hc_width(title), xs = HC_W - 8 - hc_width(status);
+  if (xs > xt)
+    ili9341_fill(xt, 5, xs - xt, wFONT_GET_HEIGHT);
   if (hc.state == HC_MEASURE && (is_paused() || dc.phase != DC_OFF))
     ili9341_set_foreground(LCD_TRACE_1_COLOR);
-  ili9341_drawstring_10x14(status, HC_W - 8 - hc_width(status), 5);
+  ili9341_drawstring_10x14(status, xs, 5);
 
   if (hc.state == HC_MEASURE && sh.on) {
     sh_draw();
@@ -1717,8 +1795,10 @@ void toolkit_process(bool completed)
     return;
   }
   // draw_all() leaves REDRAW_AREA set while the page is shown (it draws nothing then): a keypad
-  // or message box closed, so draw the page again, and clear it.
-  const bool full = !hc.shown || hc.full || (redraw_request & REDRAW_AREA);
+  // or message box closed, so draw the page again, and clear it. Not in zero span: there
+  // upstream asks for it after almost every sweep (update_grid(), sa_core.c), which cleared the
+  // whole page each time. The keypads of these pages ask for the full redraw themselves.
+  const bool full = !hc.shown || hc.full || ((redraw_request & REDRAW_AREA) && !FREQ_IS_CW());
   redraw_request &= ~REDRAW_AREA;
   if (full) {
     // Upstream's side menu leaves parts of its column alone: the title row (a button without a

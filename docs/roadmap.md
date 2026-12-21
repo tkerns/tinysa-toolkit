@@ -23,13 +23,13 @@ Status levels, each one includes the ones before it:
 | RF Calculator (dBm, W, V RMS at 50 ohm; attenuator arithmetic) | 0.4.0 | Bench-tested | Tom confirmed power, voltage and attenuation calculations: 0, +30, +50 and -60 dBm, reverse entry of 5 W, source +36.99 dBm with 40 or 70 dB loss and -30 dBm target. Open: keypad cancel, separate regression check of analyzer settings, unit entry/display edge cases |
 | Repeater tools | | Planned | |
 | RF power with external attenuation | | Planned | |
-| Attenuator Profiles (8 named losses, picked with EXT GAIN) | 0.5.0 | Bench-tested | saving, persistence across a power cycle, selection, and clearing of the name on a manual EXT GAIN passed. Next milestone: profiles survive a firmware update. Not tested: `clearconfig` (it would erase the calibration). Deferred: power rating and warnings, SD import/export |
-| Spectral Purity (close-in, 200 kHz / 2 MHz / 20 MHz) | 0.5.0 | Bench-tested | all three spans, carrier loss detected and recovered. IFR 1600 146.520 MHz -30 dBm: carrier -30.3 dBm; recurring peaks at -314.0 and -376.4 kHz, other peaks changed frequency between sweeps. Open: a known spur or sideband level against a reference, a second signal next to the carrier, clamped range. Peak persistence ("Seen n/5", recurring white, unconfirmed grey) added in 0.6.0, to bench-test |
+| Attenuator Profiles (8 named losses, picked with EXT GAIN) | 0.5.0 | Bench-tested | saving, persistence across a power cycle, selection, and clearing of the name on a manual EXT GAIN passed. Profiles survived the update to 0.6.0 (72f57ea). Not tested: `clearconfig` (it would erase the calibration). Deferred: power rating and warnings, SD import/export |
+| Spectral Purity (close-in, 200 kHz / 2 MHz / 20 MHz) | 0.5.0 | Bench-tested | all three spans, carrier loss detected and recovered. IFR 1600 146.520 MHz -30 dBm: carrier -30.3 dBm; recurring peaks at -314.0 and -376.4 kHz, other peaks changed frequency between sweeps. Open: a known spur or sideband level against a reference, a second signal next to the carrier, clamped range. Peak persistence ("Seen n/5") 0.6.0: identifies recurring peaks; displayed peaks sometimes showed 0/5: fixed for the retest (every peak of a sweep gets an entry; Seen counts this sweep, so a shown peak is 1/5 or more) |
 | FM deviation | | Planned | upstream MEASURE > FM |
 | CTCSS frequency and deviation | | Planned | |
 | Receiver sensitivity | | Planned | uses the signal generator |
-| Signal Hunt NARROW (one signal: big level, bar, peak hold, from peak, tone, optional zero span) | 0.6.0 | Implemented | to bench-test: IFR 1600 carrier stepped in level (reading and from-peak follow the steps), carrier switched off (NOT DETECTED, no tone), slow frequency drift tracked, peak reset when EXT GAIN / attenuation changes, zero span, update rate of the 200 kHz / 101 point sweep vs zero span, tone pitch and silence on HOLD, audio back to normal after leaving. Deferred: LISTEN, trend graph |
-| Signal Hunt BROAD (median noise density in dBm/Hz over a band or custom range, recurring peaks) | 0.6.0 | Implemented | to bench-test: terminated input (reading near the analyzer's own floor), a known noise source or the IFR 1600 noise if available, a band with stations, custom range entry and cancel, BAND menus return to the hunt page. An estimate, not total noise power |
+| Signal Hunt NARROW (one signal: big level, bar, peak hold, from peak, tone, optional zero span) | 0.6.0 | Implemented (bench test 1 done, fixes pending) | passed (IFR 1600): narrowband level tracking; zero span steady -39.8 dBm with the IFR at -40 dBm; HOLD/RUN; tone pitch follows the level. Found: screen flicker (zero span worst); noise peaks taken as the signal (false detections, short tones); with the IFR off the tracked frequency wandered 146.520 -> 146.542 MHz and the returning signal was not found again without typing the frequency. Fixed for the retest: no flicker (values drawn over the old ones, no per-sweep full redraw in zero span), a level only after 3 consistent detections in a row, the search reference moves only with a confirmed signal. Retest before the tag. Deferred: LISTEN, trend graph |
+| Signal Hunt BROAD (median noise density in dBm/Hz over a band or custom range, recurring peaks) | 0.6.0 | Implemented (bench test 1 done) | passed: responds to HF noise near computers and power supplies. Open: terminated input (reading near the analyzer's own floor), custom range entry and cancel. An estimate, not total noise power |
 | Occupied bandwidth | | Planned | upstream MEASURE > OCCUPIED BW |
 | Adjacent channel power | | Planned | upstream MEASURE > CHANNEL POWER |
 | Simplified RF generator | | Planned | |
@@ -49,3 +49,15 @@ level, or intermittent signals): the reason for peak persistence as a future imp
 origin (transmitter or analyzer) is not established. Attenuator Profiles: saving, persistence
 across a power cycle, selection and manual EXT GAIN override passed. No RF measurement is
 promoted to Validated by these tests.
+
+## Bench-test record: 0.6.0, first test (2026-12-20)
+
+Firmware `72f57ea`, 233,920 B, SHA-256 `13a1cdbf...c394`, IFR 1600 as the source. Passed: Signal
+Hunt NARROW level tracking; zero span read a steady -39.8 dBm with the IFR at -40 dBm; HOLD/RUN;
+the tone pitch follows the level; BROAD responds to HF noise near computers and power supplies;
+attenuator profiles survived the firmware update; Spectral Purity persistence identifies
+recurring peaks. To fix before the tag: (1) screen flicker, worst in zero span, also on the other
+measurement pages; (2) noise peaks accepted as the signal, giving false detections and short
+tones; (3) with the IFR switched off the tracked frequency wandered from 146.520 to 146.542 MHz,
+and when the signal came back it was not found again until the frequency was typed; (4) peaks on
+screen sometimes showed "0/5" in the Seen column. `toolkit-v0.6.0` is not tagged until the retest.

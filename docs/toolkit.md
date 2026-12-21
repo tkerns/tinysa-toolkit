@@ -305,11 +305,14 @@ Measurement, every sweep (one plain sweep of 450 points, automatic RBW: about 1 
    floor. Shown strongest first with frequency (100 Hz), signed offset and dBc. Fewer than 6:
    "No additional peaks detected." That is not a statement that everything else is below some
    level.
-   **Seen** (since 0.6.0, peak persistence): in how many of the last 5 valid sweeps a peak was
-   found within 2 sweep points of the same frequency. Seen in 3 or more: *recurring*, white.
+   **Seen** (since 0.6.0, peak persistence): in how many of the last 5 valid sweeps, this one
+   included, a peak was found within 2 sweep points of the same frequency; a peak on the screen
+   therefore shows 1/5 or more (1/5: new in this sweep). Seen in 3 or more: *recurring*, white.
    Fewer: *unconfirmed*, grey but still listed (an intermittent signal, or noise that just
-   crossed the detection level). The count starts again with every setup (USE THIS, FUND FREQ,
-   SPAN, re-centring); sweeps without a carrier are not counted.
+   crossed the detection level). Up to 8 peaks are followed; a new one replaces the one seen
+   least often, never one found in the same sweep (the first 0.6.0 build gave a new peak no
+   entry once noise peaks had taken all 8, and showed it as 0/5). The count starts again with
+   every setup (USE THIS, FUND FREQ, SPAN, re-centring); sweeps without a carrier are not counted.
 4. **Limits of the span.** Near 1 MHz or the top of the frequency range the sweep is cut; the
    footer then shows the actual range in yellow, "(cut)".
 
@@ -346,12 +349,21 @@ Auto attenuation and warnings do not protect it. | TOOLKIT HOME, CLASSIC
 **NARROW** (one signal): FREQ (keypad) or AUTO FIND (strongest signal, confirm with USE THIS).
 - A 200 kHz sweep of 101 points around the signal (fewer points than the usual 450: faster
   updates); automatic RBW, which the footer shows (about 10 kHz).
-- The signal is followed with Spectral Purity's carrier lock (`tk_track()`): +/-10 % of the
-  points after a setup, then +/-3 points (at least 1 RBW) of where it was last seen. More than
-  50 kHz off centre, the sweep is set up again around it.
-- It must be 6 dB above the noise floor (median of the sweep), else "NOT DETECTED" with the
-  floor, and no level, no peak, no tone. The level is its peak point, at the input connector.
-  The same lock limits apply as in Spectral Purity: it follows frequency, not identity.
+- A detection is the strongest point near the reference frequency, 6 dB above the noise floor
+  (median of the sweep): +/-10 % of the points while searching, +/-3 points (at least 1 RBW)
+  once confirmed (`tk_track()`, Spectral Purity's carrier lock).
+- **Confirmed** only after 3 detections in a row, each within 3 points of the one before. Noise
+  peaks jump from sweep to sweep and do not get there; until then the page shows "NOT DETECTED"
+  with the floor, and there is no level, no peak and no tone. One sweep without a detection
+  ends the confirmation.
+- The **reference frequency** is the one typed or found with AUTO FIND, and later the last
+  confirmed one. Only a confirmed signal moves it: when the signal goes, the search stays where
+  it was and finds the signal there when it comes back. (In the first 0.6.0 build every noise
+  detection moved it: with the IFR off it wandered from 146.520 to 146.542 MHz and the returning
+  signal was outside the search.) More than 50 kHz off centre, the sweep is set up again around
+  the confirmed signal.
+- The level is its peak point, at the input connector. Like Spectral Purity's lock it follows
+  frequency, not identity: a stronger signal within the window is followed instead.
 - **SPAN ZERO** (optional, for the fastest updates): one frequency, RBW set to 10 kHz (zero span's
   automatic RBW would be 600 kHz), the strongest of the 101 time samples of a sweep. No tracking
   and no noise floor reference, so no "not detected": the page says so.
@@ -495,7 +507,25 @@ callback or a sweep and needs no locking. The results page is shown while its si
 `isFullScreenMode()` returns true and upstream draws nothing left of the menu. When the page is
 closed `toolkit_process()` requests a full redraw so the spectrum comes back. While the page is
 shown `draw_all()` returns early and leaves `REDRAW_AREA` set; `toolkit_process()` takes that as
-"redraw the page" (a keypad or message box was closed) and clears it.
+"redraw the page" (a keypad or message box was closed) and clears it, except in zero span: there
+upstream sets it after nearly every sweep (`update_grid()`, sa_core.c), which cleared the whole
+page each time, the flicker of the first 0.6.0 build. The keypads of the pages ask for the full
+redraw themselves.
+
+Between full redraws nothing is cleared first: every value is drawn over the old one and only the
+rest of its line or column is cleared (`hc_put()`), big numbers are right-aligned so their units
+stay in place (`hc_big()`), the bars are drawn in pieces so each pixel is written once, and a
+re-centring setup does not ask for a full redraw (`hc_quiet()`). Clearing first and drawing then
+showed each value empty for a moment: that was the flicker.
+
+## Resources (0.6.0 retest fixes, against 72f57ea)
+
+Flicker-free drawing on all measurement pages, confirmed detection and a fixed reference in
+Signal Hunt NARROW, persistence entries for every peak of a sweep: flash +736 B (234,656 B in all,
+10.8 KB still free), about 560 B of it the drawing (`hc_put()`, `hc_big()`, the bar pieces). RAM
++8 B `.data` (heap 4,528 B). Stack: deepest path about 540 B of 1,224 B (Thread1 48 +
+toolkit_process 208 + dc_draw_footer 136 + plot_printf 24 + chvprintf 120). No upstream change,
+no new warnings.
 
 ## Resources (0.6.0, against 0.5.0)
 
