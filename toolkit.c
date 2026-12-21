@@ -386,6 +386,42 @@ static struct {
 bool toolkit_tone;                        // Signal Hunt tone on; read by sweep() (sa_core.c)
 static uint16_t sh_pitch;                 // Hz of the tone sounding, 0: silent
 
+// ---- Receiver Test -----------------------------------------------------------------------------
+// The fourth mode of the page: upstream's low output generator (M_GENLOW) as a signal source for
+// receiver sensitivity tests (12 dB SINAD or 10 dB S/N, squelch, MDS). The level is set and shown
+// as the nominal level at the radio: generator output + EXT GAIN (an attenuator profile, -40 for
+// 40 dB). RF is off on entry and after any change of frequency, modulation or EXT GAIN (also over
+// USB), and when the tool is left; only RF ON switches it on. Level steps keep it on. Recorded
+// results are cleared with any of those changes: they belong to one setup.
+#define RX_RESULTS    4                   // SINAD or S/N, squelch opens, squelch closes, MDS
+
+static const struct {
+  uint8_t mo, dev_div100, depth;          // upstream's modulation, FM deviation / 100 Hz, AM depth %
+  const char *text, *label;
+} rx_mods[] = {                           // FM is upstream's MO_WFM: the Ultra's adjustable FM
+  { MO_NONE, 0,  0,  "CW",                    "CW" },
+  { MO_WFM,  30, 0,  "FM 1 kHz +/-3 kHz",     "FM 3k" },
+  { MO_WFM,  15, 0,  "FM 1 kHz +/-1.5 kHz",   "FM 1.5k" },
+  { MO_AM,   0,  30, "AM 1 kHz 30%",          "AM 30%" },
+};
+
+static struct {
+  bool     on;                            // the page is Receiver Test
+  bool     meter;                         // the SINAD / S/N result was read on a meter
+  bool     mute;                          // seen: RF off
+  uint8_t  mod, step;                     // rx_mods[] preset; level step 1, 3 or 10 dB
+  uint8_t  have;                          // results recorded, one bit each
+  uint8_t  mo, dev, depth;                // seen: modulation settings
+  freq_t   f;                             // the test frequency (also: seen)
+  float    gain, level;                   // seen: EXT GAIN, generator output level
+  float    mark[RX_RESULTS];              // results: nominal dBm at the radio
+  const char *note;                       // why the results were cleared
+} rx = { .f = 146520000U, .mod = 1 };
+
+static void rx_draw(void);
+static void rx_check(void);
+static const menuitem_t menu_toolkit_rx[], menu_rx_mark[];
+
 // ---- Attenuator profiles: storage --------------------------------------------------------------
 // Eight named attenuators (name and loss), kept in the last 2 KB flash page, 0x0803F800. Upstream
 // does not use that page (STM32F303xC.ld: flash7 = 0x0803C000, 16 KB; nanovna.h: config 4 KB, then
@@ -563,8 +599,10 @@ static const menuitem_t menu_tkp_pick[];
 // Harmonic Check side menu is open; with the menu closed the normal spectrum shows.
 static bool toolkit_full_screen(void)
 {
+  const menuitem_t *m = menu_stack[menu_current_level];
   return hc.state != HC_OFF && ui_mode == UI_MENU
-      && menu_stack[menu_current_level] == (sh.on ? menu_toolkit_hunt : menu_toolkit_harm);
+      && (rx.on ? m == menu_toolkit_rx || m == menu_rx_mark
+                : m == (sh.on ? menu_toolkit_hunt : menu_toolkit_harm));
 }
 
 // After a setup that only re-centres the sweep the page shows the same things: no full redraw,
@@ -1700,7 +1738,8 @@ static void hc_draw(bool full)
   }
   // Header: title and what the measurement is doing, drawn over the blue bar (no clear, no
   // flicker); between them the end of a longer old status is painted blue.
-  const char *title = sh.on ? "SIGNAL HUNT" : sp.on ? "SPECTRAL PURITY" : "HARMONIC CHECK", *status;
+  const char *title = rx.on ? "RECEIVER TEST" : sh.on ? "SIGNAL HUNT" : sp.on ? "SPECTRAL PURITY"
+                    : "HARMONIC CHECK", *status;
   ili9341_set_background(LCD_BRIGHT_COLOR_BLUE);
   ili9341_set_foreground(LCD_FG_COLOR);
   ili9341_drawstring_10x14(title, 8, 5);
@@ -1714,15 +1753,20 @@ static void hc_draw(bool full)
     break;
   default:           status = sh.on ? "SET UP" : "SET FUNDAMENTAL"; break;
   }
+  if (rx.on)
+    status = setting.mute ? "RF OFF" : "RF ON";
   const int xt = 8 + hc_width(title), xs = HC_W - 8 - hc_width(status);
   if (xs > xt)
     ili9341_fill(xt, 5, xs - xt, wFONT_GET_HEIGHT);
-  if (hc.state == HC_MEASURE && (is_paused() || dc.phase != DC_OFF))
+  if (rx.on ? !setting.mute : hc.state == HC_MEASURE && (is_paused() || dc.phase != DC_OFF))
     ili9341_set_foreground(LCD_TRACE_1_COLOR);
   ili9341_drawstring_10x14(status, xs, 5);
 
-  if (hc.state == HC_MEASURE && sh.on) {
-    sh_draw();
+  if (hc.state == HC_MEASURE && (sh.on || rx.on)) {
+    if (rx.on)
+      rx_draw();
+    else
+      sh_draw();
     return;
   }
   if (hc.state == HC_MEASURE) {
@@ -1785,7 +1829,9 @@ void toolkit_process(bool completed)
 {
   if (hc.state == HC_OFF || (sweep_mode & SWEEP_SELFTEST))
     return;
-  if (completed)
+  if (rx.on)
+    rx_check();                           // every pass: the generator settings, the way out
+  else if (completed)
     hc_sweep_done();
   sh_tone();                              // also while the spectrum is shown
   if (!toolkit_full_screen() || UI_OFF) {
@@ -1823,6 +1869,11 @@ static void hc_leave(void)
 {
   toolkit_tone = false;                   // Signal Hunt: tone off, sweep() takes the audio back
   sh.on = false;
+  if (rx.on) {                            // Receiver Test: RF off, back to the analyzer
+    setting.mute = true;
+    rx.on = false;
+    hc_defaults();
+  }
   sh_tone();
   dc_stop(NULL);
   dc.phase = DC_OFF;
@@ -1958,6 +2009,10 @@ static UI_FUNCTION_ADV_CALLBACK(menu_hc_gain_acb)
   if (dc_running()) {
     dc_stop(NULL);
     hc.sweeps = 0;
+  }
+  if (rx.on) {                            // Receiver Test: RF off while the profile changes
+    setting.mute = true;
+    dirty = true;
   }
   tkp_load();
   menu_push_submenu(menu_tkp_pick);       // a saved profile, or type a value
@@ -2202,6 +2257,277 @@ static const menuitem_t menu_toolkit_calc[] = {
   { MT_FORM | MT_NONE, 0, NULL, menu_back }
 };
 
+// ---- Receiver Test functions and menus ---------------------------------------------------------
+
+static const uint8_t rx_step_db[3] = { 1, 3, 10 };
+static const char * const rx_step_text[3] = { "1", "3", "10" };
+
+static float rx_radio(void)               // nominal level at the radio: output + EXT GAIN
+{
+  return get_level() + setting.external_gain;
+}
+
+static void rx_mod_apply(void)            // the modulation preset into upstream's settings
+{
+  const int m = rx.mod;
+  set_modulation(rx_mods[m].mo);
+  set_modulation_frequency(1000);
+  if (rx_mods[m].dev_div100)
+    set_deviation(rx_mods[m].dev_div100 * 100);
+  if (rx_mods[m].depth)
+    set_depth(rx_mods[m].depth);
+}
+
+static void rx_seen(void)                 // the settings as now: changes are found against them
+{
+  rx.f = get_sweep_frequency(ST_CENTER);
+  rx.mo = setting.modulation;
+  rx.dev = setting.modulation_deviation_div100;
+  rx.depth = setting.modulation_depth_x100;
+  rx.gain = setting.external_gain;
+  rx.level = setting.level;
+  rx.mute = setting.mute;
+}
+
+// Every pass of the sweep loop.
+static void rx_check(void)
+{
+  // Left some other way (a USB mode or menu command): RF off, nothing else is touched.
+  if (setting.mode != M_GENLOW || menu_current_level < 2 || menu_stack[2] != menu_toolkit_rx) {
+    setting.mute = true;
+    dirty = true;
+    rx.on = false;
+    hc.state = HC_OFF;
+    return;
+  }
+  if (ui_mode == UI_NORMAL) {             // a touch beside the menu closed it: open it again
+    ui_mode_menu();
+    hc.full = true;
+  }
+  // Frequency, modulation or EXT GAIN changed (here or over USB): RF off, results cleared.
+  if (get_sweep_frequency(ST_CENTER) != rx.f || setting.modulation != rx.mo
+      || setting.modulation_deviation_div100 != rx.dev || setting.modulation_depth_x100 != rx.depth
+      || setting.external_gain != rx.gain) {
+    setting.mute = true;
+    dirty = true;
+    set_level(setting.level);             // the output path depends on the frequency
+    if (rx.have)
+      rx.note = "Results cleared: setup changed.";
+    rx.have = 0;
+    rx_seen();
+    hc.full = hc.menu_dirty = true;
+  }
+  if (setting.level != rx.level || setting.mute != rx.mute) {
+    rx_seen();
+    hc.dirty = hc.menu_dirty = true;
+  }
+}
+
+// RMS voltage across 50 ohm, as receiver data sheets give it ("0.25 uV").
+static void rx_uv(char *buf, int size, float dbm)
+{
+  const float uv = rc_volt(dbm) * 1e6f;
+  if (uv < 1000.0f)
+    plot_printf(buf, size, "%.2f uV", uv);
+  else
+    plot_printf(buf, size, "%.2f mV", uv / 1000.0f);
+}
+
+#define RX_UV_Y       100
+#define RX_OUT_Y      124
+#define RX_RANGE_Y    140
+#define RX_HEAD_Y     160
+#define RX_ROW_Y      176
+#define RX_ROW_H      22
+#define RX_COL_LEVEL  136
+#define RX_COL_UV     250
+#define RX_COL_HOW    352
+
+static void rx_draw(void)
+{
+  char buf[72], o1[20];
+  const float g = setting.external_gain, radio = rx_radio(), out = get_level();
+  hc_format_freq(o1, sizeof o1, get_sweep_frequency(ST_CENTER), " MHz");
+  plot_printf(buf, sizeof buf, "%s   %s", o1, rx_mods[rx.mod].text);
+  hc_line(SH_INFO_Y, LCD_FG_COLOR, buf, 1);
+  // The level at the radio, big: grey while RF is off
+  plot_printf(buf, sizeof buf, "%.1f", radio);
+  hc_big(SH_NUM_R, SH_BIG_Y, setting.mute ? LCD_DARK_GREY : LCD_FG_COLOR, buf, 3);
+  hc_text(SH_NUM_R + 10, SH_BIG_Y + 26, LCD_FG_COLOR, "dBm");
+  hc_small(SH_NUM_R + 10, SH_BIG_Y + 6, LCD_DARK_GREY, "nominal, at the radio");
+  rx_uv(o1, sizeof o1, radio);
+  plot_printf(buf, sizeof buf, "%s across 50 ohm", o1);
+  hc_line(RX_UV_Y, LCD_FG_COLOR, buf, 1);
+  // The generator output and the attenuator, then the step and the reachable range at the radio
+  const char *name = tkp_identity();
+  plot_printf(buf, sizeof buf, "Generator output %.1f dBm, %s %+.1f dB", out, name ? name : "EXT GAIN", g);
+  hc_line(RX_OUT_Y, LCD_DARK_GREY, buf, 0);
+  const bool limit = out <= level_min() + 0.05f || out >= level_max() - 0.05f;
+  plot_printf(buf, sizeof buf, "Step %s dB   range %.1f .. %.1f dBm at the radio%s", rx_step_text[rx.step],
+              level_min() + g, level_max() + g, limit ? "  LIMIT" : "");
+  hc_line(RX_RANGE_Y, limit ? LCD_TRACE_1_COLOR : LCD_DARK_GREY, buf, 0);
+  // Recorded results (MARK)
+  hc_line(RX_HEAD_Y, rx.note ? LCD_TRACE_1_COLOR : LCD_DARK_GREY,
+          rx.note ? rx.note : "Nominal at the radio. meter: measured; ear, seen: judged", 0);
+  static const char * const label[RX_RESULTS] = { NULL, "Sq. opens", "Sq. closes", "MDS" };
+  for (int k = 0; k < RX_RESULTS; k++) {
+    const int y = RX_ROW_Y + k * RX_ROW_H;
+    const bool have = rx.have & (1 << k);
+    const uint16_t fg = have ? LCD_FG_COLOR : LCD_DARK_GREY;
+    hc_put(8, y, fg, k ? label[k] : rx.mod ? "12 dB SINAD" : "10 dB S/N", 1, RX_COL_LEVEL);
+    if (!have) {
+      hc_put(RX_COL_LEVEL, y, fg, "--", 1, HC_W);
+      continue;
+    }
+    plot_printf(buf, sizeof buf, "%.1f dBm", rx.mark[k]);
+    hc_put(RX_COL_LEVEL, y, fg, buf, 1, RX_COL_UV);
+    rx_uv(buf, sizeof buf, rx.mark[k]);
+    hc_put(RX_COL_UV, y, fg, buf, 1, RX_COL_HOW);
+    // How it was found: measured on a meter (white), or a threshold judged by ear or seen on the
+    // radio (grey): a subjective threshold is never shown as a measurement
+    const bool meter = k == 0 && rx.meter;
+    hc_put(RX_COL_HOW, y + 2, meter ? LCD_FG_COLOR : LCD_DARK_GREY,
+           meter ? "meter" : k == 1 || k == 2 ? "seen" : "by ear", 0, HC_W);
+  }
+  // Warnings: the output cannot take transmit power; leakage; what the levels are
+  hc_line(HC_FOOT_Y, LCD_TRACE_1_COLOR, "Never key the radio: TX power would hit the tinySA.", 0);
+  hc_line(HC_FOOT_Y + HC_FOOT_H, LCD_DARK_GREY, "Leak check: cable off, the radio must not hear it.", 0);
+  hc_line(HC_FOOT_Y + 2 * HC_FOOT_H, LCD_DARK_GREY, "Calculated levels, not a verified RF level.", 0);
+}
+
+// Home screen row: generator mode with RF off, EXTERNAL GAIN cleared (as the other pages),
+// the last frequency and modulation, -73 dBm (S9) at the radio to start from.
+static UI_FUNCTION_CALLBACK(menu_toolkit_rx_cb)
+{
+  (void)item;
+  (void)data;
+  sh.on = sp.on = false;
+  dc_stop(NULL);
+  dc.phase = DC_OFF;
+  reset_settings(M_GENLOW);               // RF off (upstream mutes on every mode change)
+  setting.mute = true;
+  set_external_gain(0.0);
+  set_sweep_frequency(ST_CW, rx.f);
+  rx_mod_apply();
+  set_level(-73.0f);
+  rx.on = true;
+  rx.have = 0;
+  rx.note = NULL;
+  rx_seen();
+  hc.shown = false;
+  hc_set_state(HC_MEASURE);
+  toolkit_goto(2, menu_toolkit_rx);
+}
+
+enum { RX_B_RF, RX_B_DOWN, RX_B_UP, RX_B_STEP, RX_B_LEVEL, RX_B_FREQ, RX_B_MOD, RX_B_MARK };
+
+static UI_FUNCTION_ADV_CALLBACK(menu_rx_acb)
+{
+  (void)item;
+  static const char * const label[] = { "RF ON", "LEVEL\n-%s dB", "LEVEL\n+%s dB", "STEP\n%s dB",
+                                        "LEVEL\nTYPE", "FREQ", "MOD\n%s", "MARK\nRESULT" };
+  const int step = rx_step_db[rx.step];
+  if (b) {
+    if (data == RX_B_RF)
+      b->icon = setting.mute ? BUTTON_ICON_NOCHECK : BUTTON_ICON_CHECK;
+    plot_printf(b->text, sizeof b->text, label[data],
+                data == RX_B_MOD ? rx_mods[rx.mod].label : rx_step_text[rx.step]);
+    return;
+  }
+  switch (data) {
+  case RX_B_RF:                           // the only way RF goes on
+    setting.mute = !setting.mute;
+    dirty = true;
+    break;
+  case RX_B_DOWN:                         // level steps keep RF as it is
+  case RX_B_UP:
+    set_level(rx_radio() + (data == RX_B_UP ? step : -step) - setting.external_gain);
+    break;
+  case RX_B_STEP:
+    rx.step = (rx.step + 1) % 3;
+    break;
+  case RX_B_LEVEL:                        // upstream's keypad: level at the radio (minus EXT GAIN)
+    kp_help_text = "Level at the radio";
+    ui_mode_keypad(KM_LOWOUTLEVEL);
+    ui_mode_menu();
+    hc.full = true;
+    break;
+  case RX_B_FREQ:                         // RF off first: no signal on a frequency not chosen
+  case RX_B_MOD:
+    setting.mute = true;
+    dirty = true;
+    if (data == RX_B_MOD) {
+      rx.mod = (rx.mod + 1) % 4;
+      rx_mod_apply();
+      break;
+    }
+    kp_help_text = "Test frequency";
+    ui_mode_keypad(KM_CENTER);
+    ui_mode_menu();
+    hc.full = true;
+    break;
+  default:
+    menu_push_submenu(menu_rx_mark);
+    return;
+  }
+  hc.dirty = hc.menu_dirty = true;
+}
+
+// MARK: the level now becomes a result. Only with RF on: a level without a signal means nothing.
+static UI_FUNCTION_ADV_CALLBACK(menu_rx_mark_acb)
+{
+  (void)item;
+  static const char * const label[] = { "%s\nMETER", "%s\nBY EAR", "SQUELCH\nOPENS",
+                                        "SQUELCH\nCLOSES", "MDS", "CLEAR\nRESULTS" };
+  if (b) {
+    plot_printf(b->text, sizeof b->text, label[data], rx.mod ? "12dB SINAD" : "10dB S/N");
+    return;
+  }
+  if (data == 5) {
+    rx.have = 0;
+    rx.note = NULL;
+  } else if (setting.mute) {
+    drawMessageBox("Not marked", "RF is off", 1500);
+  } else {
+    const int k = data ? data - 1 : 0;    // METER and BY EAR are both the first result
+    rx.mark[k] = rx_radio();
+    rx.have |= 1 << k;
+    if (k == 0)
+      rx.meter = data == 0;
+    rx.note = NULL;
+  }
+  menu_move_back(false);
+  hc.full = hc.menu_dirty = true;
+}
+
+static const menuitem_t menu_rx_mark[] = {
+  { MT_TITLE,        0, "MARK",          NULL },
+  { MT_ADV_CALLBACK, 0, MT_CUSTOM_LABEL, menu_rx_mark_acb },
+  { MT_ADV_CALLBACK, 1, MT_CUSTOM_LABEL, menu_rx_mark_acb },
+  { MT_ADV_CALLBACK, 2, MT_CUSTOM_LABEL, menu_rx_mark_acb },
+  { MT_ADV_CALLBACK, 3, MT_CUSTOM_LABEL, menu_rx_mark_acb },
+  { MT_ADV_CALLBACK, 4, MT_CUSTOM_LABEL, menu_rx_mark_acb },
+  { MT_ADV_CALLBACK, 5, MT_CUSTOM_LABEL, menu_rx_mark_acb },
+  { MT_CANCEL,       0, S_LARROW" BACK", NULL },
+  { MT_NONE,         0, NULL, NULL }  // sentinel
+};
+
+static const menuitem_t menu_toolkit_rx[] = {
+  { MT_TITLE,        0,          "RX TEST",       NULL },
+  { MT_ADV_CALLBACK, RX_B_RF,    MT_CUSTOM_LABEL, menu_rx_acb },
+  { MT_ADV_CALLBACK, RX_B_DOWN,  MT_CUSTOM_LABEL, menu_rx_acb },
+  { MT_ADV_CALLBACK, RX_B_UP,    MT_CUSTOM_LABEL, menu_rx_acb },
+  { MT_ADV_CALLBACK, RX_B_STEP,  MT_CUSTOM_LABEL, menu_rx_acb },
+  { MT_ADV_CALLBACK, RX_B_LEVEL, MT_CUSTOM_LABEL, menu_rx_acb },
+  { MT_ADV_CALLBACK, RX_B_FREQ,  MT_CUSTOM_LABEL, menu_rx_acb },
+  { MT_ADV_CALLBACK, RX_B_MOD,   MT_CUSTOM_LABEL, menu_rx_acb },
+  { MT_ADV_CALLBACK, RX_B_MARK,  MT_CUSTOM_LABEL, menu_rx_acb },
+  { MT_ADV_CALLBACK, 0,          MT_CUSTOM_LABEL, menu_hc_gain_acb },
+  { MT_CALLBACK,     0,          "TOOLKIT\nHOME", menu_hc_home_cb },
+  { MT_CALLBACK,     0,          "CLASSIC\nMENU", menu_hc_classic_cb },
+  { MT_NONE,         0,          NULL, NULL }  // sentinel
+};
+
 // ==============================================================================================
 // Attenuator profiles: screens. Toolkit home > Attenuator Profiles lists the 8 slots; a slot opens
 // its edit screen (name, loss, delete, save). EXT GAIN in Harmonic Check / Spectral Purity picks
@@ -2419,6 +2745,7 @@ static const menuitem_t menu_toolkit[] = {
   { MT_FORM | MT_SUBMENU, 0, "RF Calculator   "S_RARROW, menu_toolkit_calc },
   { MT_FORM | MT_CALLBACK, 0, "Attenuator Profiles "S_RARROW, menu_tkp_open_cb },
   { MT_FORM | MT_CALLBACK, 0, "Signal Hunt     "S_RARROW, menu_toolkit_hunt_cb },
+  { MT_FORM | MT_CALLBACK, 0, "Receiver Test   "S_RARROW, menu_toolkit_rx_cb },
   { MT_FORM | MT_CANCEL,  0, S_LARROW" Classic analyzer", NULL },
   { MT_FORM | MT_NONE,    0, NULL, NULL }  // sentinel
 };

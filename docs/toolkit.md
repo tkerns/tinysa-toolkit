@@ -11,13 +11,14 @@ Classic main menu (level 0)          MODE screen
   ... MODE, TOOLKIT  ───────┐          ... Calibration Output, tinySA Toolkit ──┐
                             v                                                   v
                  Toolkit home (level 1, full screen)
-                   tinySA Toolkit 0.6.0
+                   tinySA Toolkit 0.7.0
                    Band Scan  >
                    Harmonic Check  >             -> Harmonic Check (below)
                    Spectral Purity >             -> Spectral Purity (below)
                    RF Calculator   >             -> RF Calculator (below)
                    Attenuator Profiles >         -> Attenuator Profiles (below)
                    Signal Hunt     >             -> Signal Hunt (below)
+                   Receiver Test   >             -> Receiver Test (below)
                    < Classic analyzer            -> classic main menu
                             |
                  BANDS (receive only; also BAND in Signal Hunt BROAD)
@@ -399,6 +400,70 @@ the same limits as Harmonic Check. Auto attenuation and the warnings do not prot
 
 Not included (flash): the trend graph.
 
+## Receiver Test
+
+Receiver sensitivity tests as in the ham club handout (`tiny-sa-testing.pdf`): a known level into
+the antenna connector, lowered until 12 dB SINAD (FM) or 10 dB S/N (SSB/CW), the squelch
+threshold and the minimum discernible signal (MDS). The tinySA is the signal source: upstream's
+low output generator (`M_GENLOW`, `set_level()`, its modulation). The fourth mode of the
+Harmonic Check page, with its own side menu.
+
+```
+RECEIVER TEST                        RF ON | RX TEST     |
+146.5200 MHz   FM 1 kHz +/-3 kHz           | RF ON  [x]  |
+-118.0  dBm   (3x size, "nominal, at the radio") | LEVEL -1 dB |
+0.28 uV across 50 ohm                      | LEVEL +1 dB |
+Generator output -78.0 dBm, Bird 40dB -40.0 dB | STEP 1 dB |
+Step 1 dB   range -155.0 .. -58.5 dBm at the radio | LEVEL TYPE
+Nominal at the radio. meter: measured; ear, seen: judged | FREQ |
+12 dB SINAD  -119.5 dBm  0.24 uV  meter    | MOD FM 3k   |
+Sq. opens    -121.0 dBm  0.20 uV  seen     | MARK RESULT |
+Sq. closes   --                            | EXT GAIN    |
+MDS          --                            | TOOLKIT HOME, CLASSIC
+Never key the radio: TX power would hit the tinySA.
+Leak check: cable off, the radio must not hear it.
+Calculated levels, not a verified RF level.
+```
+
+- **Entry** (Toolkit home > Receiver Test): generator mode with **RF off**, EXTERNAL GAIN cleared
+  (as the other pages), the last test frequency (first 146.520 MHz) and modulation, and -73 dBm
+  (S9) at the radio to start from.
+- **RF ON** is the only way the output goes on. RF goes off when the frequency, the modulation or
+  EXT GAIN changes, here or over USB (checked on every pass of the sweep loop), when EXT GAIN or
+  FREQ is pressed (before anything changes), and when the tool is left: TOOLKIT HOME and CLASSIC
+  MENU also go back to the analyzer. Left any other way (a USB mode or `menu` command), RF goes off
+  and nothing else is touched.
+- **Levels** are set and shown as the **nominal level at the radio**: generator output + EXT GAIN
+  (an attenuator profile: a 40 dB attenuator is -40). LEVEL -/+ step by 1, 3 or 10 dB (STEP) and
+  leave RF as it is; LEVEL TYPE uses upstream's output level keypad (at the radio, EXT GAIN taken
+  off as upstream does). The volts are RMS across 50 ohm, as receiver data sheets give them
+  (-113 dBm = 0.50 uV). The reachable range at the radio is the generator's own range
+  (`level_min()` .. `level_max()`, with its output calibration) plus EXT GAIN; at either end the
+  line says LIMIT. The tinySA alone goes down to about -115 dBm, so the usual sensitivity levels
+  need an external attenuator, as in the handout.
+- **MOD** cycles four presets: CW (10 dB S/N and MDS with SSB/CW receivers), FM 1 kHz tone with
+  +/-3 kHz deviation (25 kHz channels), FM 1 kHz +/-1.5 kHz (12.5 kHz channels), AM 1 kHz 30 %.
+  FM is upstream's adjustable FM (`MO_WFM`, deviation and tone frequency set); the deviation is
+  nominal, check it with a deviation meter (the IFR 1600 has one).
+- **MARK RESULT** stores the level now as a result, only with RF on: 12 dB SINAD (10 dB S/N with
+  CW) read on a **meter**, or judged **by ear**; squelch opens and squelch closes (**seen** on the
+  radio, two separate results, their difference is the squelch hysteresis); MDS (**by ear**).
+  A result read on a meter is drawn in white as "meter"; thresholds judged by ear or seen on the
+  radio stay grey ("by ear", "seen"), so a subjective threshold never looks like a measurement.
+  CLEAR RESULTS empties the table. A change of frequency, modulation or EXT GAIN clears the
+  results too ("Results cleared: setup changed."): they belong to one setup.
+
+Limits:
+- The levels are **calculated**, not measured: the generator's output calibration plus the
+  attenuator value entered. A verified level needs a calibrated receiver or service monitor.
+- Leakage: at these levels the signal can leak from the tinySA, its cables or reach an HT's case
+  directly. With the cable unplugged (or the attenuator terminated) the radio must not hear it,
+  otherwise the result is not valid. Shielding and good cables matter.
+- Never key the radio while it is connected: its transmit power would go into the generator
+  output. A warning only; software cannot prevent it.
+- SINAD and S/N are read on an external meter or by ear; the tinySA does not measure the audio.
+- Validation: compare results with the IFR 1600's generator on the same radio.
+
 ## RF Calculator
 
 A mathematical utility for power, voltage and attenuator arithmetic at 50 ohm. It reads and
@@ -517,6 +582,14 @@ rest of its line or column is cleared (`hc_put()`), big numbers are right-aligne
 stay in place (`hc_big()`), the bars are drawn in pieces so each pixel is written once, and a
 re-centring setup does not ask for a full redraw (`hc_quiet()`). Clearing first and drawing then
 showed each value empty for a moment: that was the flicker.
+
+## Resources (0.7.0 Receiver Test, against 0.6.0)
+
+Receiver Test: flash +3,416 B (238,072 B in all, 7.5 KB still free), above the 3 KB target by
+about 340 B (accepted): texts were shortened and the button labels share one table; the rest is the page,
+the change and exit checks, the MARK menu and the main side menu. RAM +56 B `.data` (the `rx`
+state; heap 4,472 B). Stack: deepest path about 550 B of 1,224 B (Thread1 48 + toolkit_process
+224 + dc_draw_footer 136 + plot_printf 24 + chvprintf 120). No upstream change, no new warnings.
 
 ## Resources (0.6.0 retest fixes, against 72f57ea)
 

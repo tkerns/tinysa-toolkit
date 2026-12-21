@@ -127,6 +127,7 @@ a `.bin`/`.hex` byte-identical to the official `tinySA4_v1.4-354-gd17726a` relea
 - Toolkit 0.6.0 (Signal Hunt, peak persistence): 233,920 B flash (+5,096 B), 11.6 KB free, .data +80 B,
   .bss +80 B (heap 4,536 B). Retest fixes (flicker, confirmed detection, persistence): 234,656 B
   (+736 B), 10.8 KB free, .data +8 B (heap 4,528 B).
+- Toolkit 0.7.0 (Receiver Test): 238,072 B flash (+3,416 B), 7.5 KB free, .data +56 B (heap 4,472 B).
 Report the flash/RAM/stack delta of every change against this baseline.
 
 ## Upstream code facts worth knowing
