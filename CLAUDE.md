@@ -19,7 +19,9 @@ original spectrum analyzer functionality accessible.
   toolkit 0.4.0 (tag `toolkit-v0.4.0`), bench tested by Tom against the IFR 1600.
 - Milestone 6 (done 2026-12-20): Spectral Purity and Attenuator Profiles, toolkit 0.5.0 (tag
   `toolkit-v0.5.0`), bench tested by Tom against the IFR 1600.
-- Milestone 7 (current): Signal Hunt with peak persistence, toolkit 0.6.0.
+- Milestone 7 (done 2026-12-20): Signal Hunt with peak persistence, toolkit 0.6.0 (tag
+  `toolkit-v0.6.0`), bench tested by Tom against the IFR 1600.
+- Milestone 8 (current): Receiver Test (receiver sensitivity and RF generator), toolkit 0.7.0.
 - Flash goal: at least 5 KB free at project completion.
 - `docs/roadmap.md` is the canonical feature checklist (Planned / Implemented / Bench-tested /
   Validated): update it with every milestone and every test Tom reports.
