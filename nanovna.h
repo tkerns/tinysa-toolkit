@@ -119,8 +119,10 @@
 #define __VBW__
 #define __SWEEP_RESTART__
 #define __BURST__                 // Burst modulation: TIM8 on PB9 keys the OOK of the Si4468 (GPIO1, normally CTS)
+#ifndef TOOLKIT_VERSION            // not in the Toolkit: 4.5 KB of flash, both only use the audio jack
 #define __EXT_TRIGGER__           // Trigger EXTERNAL: a rising edge on the audio jack (PA4, EXTI4) starts each sweep
 #define __PULSE_CAL__             // PULSE CAL: the TCXO against pulses of a known period on the audio jack (pulse_cal.c)
+#endif
 #define __UI_OFF__                // ui off: no LCD drawing while a PC is in control, a touch gives the UI back
 // #define DIRECT_CORRECTION        // Not enough space for config in one flash page.
 #define DB_PER_DEGREE_BELOW               0.056
@@ -2022,7 +2024,11 @@ extern volatile uint32_t ext_trigger_count; // rising edges, to find lost pulses
 enum { EXT_OK, EXT_NO_PULSE, EXT_NO_PAUSE, EXT_SHORT_TRAIN, EXT_SLOW_PULSE, EXT_FAST_PULSE };
 extern uint8_t ext_trigger_error;
 #else
+#ifdef TOOLKIT_VERSION   // a preset saved with EXTERNAL by the official firmware: sweep as with AUTO
+#define IS_LEVEL_TRIGGER(t) ((uint8_t)((t) - T_NORMAL) <= T_DONE - T_NORMAL)
+#else
 #define IS_LEVEL_TRIGGER(t) ((t) != T_AUTO)
+#endif
 #define EXT_PER_POINT()     false
 #endif
 

@@ -11,7 +11,7 @@ Classic main menu (level 0)          MODE screen
   ... MODE, TOOLKIT  ───────┐          ... Calibration Output, tinySA Toolkit ──┐
                             v                                                   v
                  Toolkit home (level 1, full screen)
-                   tinySA Toolkit 0.8.1
+                   tinySA Toolkit 0.8.2
                    Band Scan  >
                    Harmonic Check  >             -> Harmonic Check (below)
                    Spectral Purity >             -> Spectral Purity (below)
@@ -649,6 +649,25 @@ characters of that font that are never drawn (infinity, dB, plus/minus, keypad s
 out of the Toolkit build, and the `KP_` numbers after them move up; the other 21 are unchanged.
 
 Also fixed: the "From peak" label was partly covered by its value.
+
+## Left out of the official firmware (0.8.2)
+
+Two official functions that only use the audio jack are switched off to make room (Tom's decision,
+2026-12-21): **PULSE CAL** (corrects the reference clock from pulses of a known period) and **trigger
+EXTERNAL** (a pulse starts each sweep). The switches are `__PULSE_CAL__` and `__EXT_TRIGGER__` in
+`nanovna.h`, inside `#ifndef TOOLKIT_VERSION`: to get both back, remove that `#ifndef` and its `#endif`
+and build.
+
+- Manual frequency correction (FREQ CORR) and the other calibrations are unchanged, and so is the
+  layout of the saved settings and presets.
+- The last button of each menu takes the free place, so all other buttons keep their number for the
+  USB `menu` command: AUTO SAVE is now 4 in TRIGGER (was 10), INTERNALS 7 in EXPERT CONFIG (was 12).
+- A preset saved with trigger EXTERNAL sweeps as with AUTO. Without this, zero span would wait for a
+  level (`IS_LEVEL_TRIGGER()` in `nanovna.h`).
+- The console commands `trigger external` and `freq_corr pulse` are gone.
+
+Flash -4,560 B (234,116 B in all, 11.4 KB free; 6,524 B above the 5 KiB reserve), RAM -96 B (heap
+4,544 B), no new warnings.
 
 ## Resources (0.8.1 Signal Hunt style, against 0411398)
 

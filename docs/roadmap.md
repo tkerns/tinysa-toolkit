@@ -35,6 +35,7 @@ Status levels, each one includes the ones before it:
 | Adjacent channel power | | Planned | upstream MEASURE > CHANNEL POWER (M_CP) as a Toolkit page; about 1.2-1.8 KB |
 | Simplified RF generator | 0.7.0 | Bench-tested | the Receiver Test page without MARK: frequency, level at the radio, CW / FM 3k / FM 1.5k / AM 30%, explicit RF ON. All four presets give recognizable signals; frequency +40-60 Hz at 146.520 MHz; FM deviation unsteady with 9-12 % distortion, CW 270 Hz residual deviation, AM 30 % reads 24-26 % (same behavior with the classic generator). Open: level and modulation accuracy |
 | Better touch navigation (tile interface) | | Planned | decided after more use of the form rows |
+| PULSE CAL and trigger EXTERNAL left out | 0.8.2 | Implemented | frees 4,560 B (`docs/toolkit.md`). To test: 14 self tests, TRIGGER menu (AUTO, NORMAL, SINGLE in zero span), AUTO SAVE and INTERNALS in their new places, Signal Hunt tone and LISTEN |
 | Toolkit visual style | 0.8.1 | Implemented | prototype on Signal Hunt only: charcoal, teal and off-white, flat buttons, warning colours for warnings only, big readings in the keypad digits (`docs/toolkit.md`). +264 B. Tested on the device by Tom (2026-12-21): number keypads work, also the moved keys m, u, n and ENTER. Still to judge on the device: readability (also in sunlight), flicker in 200 kHz, zero span and BROAD, HOLD clearly visible, amber and red warnings, keypads and SPECTRUM in classic colours without leftovers, other tools and the classic interface unchanged, screenshots. The other tools only after that |
 | Startup & Session Memory | 0.8.0 | Implemented | startup screen Toolkit Home (default), Classic or Last Tool ("Start with" row on the home screen); each tool keeps its settings between tools; last tool and its settings kept across power cycles in the RTC backup registers, no flash writes. RF always starts off. Never restored: RF on, results, HOLD, a distortion check, EXT GAIN. +1,096 B flash, +24 B RAM. First test found display and navigation faults, fixed (+8 B), to retest. To bench-test: checklist in the section below. **Physical verification of RF off at startup is pending** (checklist items 4 and 5, on the IFR); until then RF startup safety rests on code review only |
 
@@ -53,6 +54,8 @@ table-driven and small helpers do not pay at `-Og`. Further savings would mean s
 After 0.8.0 (Startup & Session Memory +1,096 B, display fixes +8 B): 238,412 B used, 7,348 B free, **2,228 B
 spendable** above the 5 KiB reserve. With the 0.8.1 style prototype (+264 B): 238,676 B used,
 7,084 B free, **1,964 B spendable**.
+After 0.8.2 (PULSE CAL and trigger EXTERNAL left out, -4,560 B): 234,116 B used, 11,644 B free,
+**6,524 B spendable**.
 Compiler options give nothing safe: `-falign-functions=16` has no effect at `-Og`, `-Os` for the
 Toolkit code alone saves 8 B, LTO or other flags would change upstream's RF timing and the
 reproducible build.

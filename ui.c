@@ -5513,6 +5513,8 @@ static const menuitem_t menu_settings[] =
   { MT_KEYPAD,      KM_FREQ_CORR,   "FREQ CORR\n\b%s",      "Enter ppb correction"},
 #ifdef __PULSE_CAL__
   { MT_CALLBACK,    0,              "PULSE\nCAL",           menu_pulse_cal_cb},
+#elif defined TOOLKIT_VERSION    // the last button in its place: the others keep their "menu" command number
+  { MT_ADV_CALLBACK,     0,              "INTERNALS",            menu_internals_acb},
 #endif
 //  { MT_SUBMENU,     0,              "CALIBRATE\nHARMONIC",  menu_calibrate_harmonic},
 #ifdef __NOISE_FIGURE__
@@ -5529,7 +5531,9 @@ static const menuitem_t menu_settings[] =
   { MT_CALLBACK,    0 ,             "LOAD\nCONFIG.INI",     menu_load_config_cb},
 //  { MT_CALLBACK,        1 ,       "LOAD\nSETTING.INI",    menu_load_config_cb},
 #endif
+#if defined __PULSE_CAL__ || !defined TOOLKIT_VERSION
   { MT_ADV_CALLBACK,     0,              "INTERNALS",            menu_internals_acb},
+#endif
   { MT_NONE,        0, NULL, menu_back} // next-> menu_back
 };
 #endif
@@ -5818,6 +5822,8 @@ static const menuitem_t menu_trigger[] = {
   { MT_ADV_CALLBACK, T_SINGLE,   "SINGLE",         menu_trigger_acb},
 #ifdef __EXT_TRIGGER__
   { MT_ADV_CALLBACK, T_EXTERNAL, "EXTERNAL",       menu_trigger_acb},
+#elif defined TOOLKIT_VERSION    // the last button in its place: the others keep their "menu" command number
+  { MT_ADV_CALLBACK, T_AUTO_SAVE,     "AUTO SAVE",       menu_trigger_acb},
 #endif
 //  { MT_ADV_CALLBACK, T_DONE,     "READY",          menu_trigger_acb},
 #ifdef __TRIGGER_TRACE__
@@ -5836,7 +5842,7 @@ static const menuitem_t menu_trigger[] = {
 #ifdef __BEEP__
   { MT_ADV_CALLBACK, T_BEEP,     "BEEP",       menu_trigger_acb},
 #endif
-#ifdef TINYSA4
+#if defined TINYSA4 && (defined __EXT_TRIGGER__ || !defined TOOLKIT_VERSION)
   { MT_ADV_CALLBACK, T_AUTO_SAVE,     "AUTO SAVE",       menu_trigger_acb},
 #endif
   { MT_NONE,   0, NULL, menu_back} // next-> menu_back

@@ -138,6 +138,8 @@ a `.bin`/`.hex` byte-identical to the official `tinySA4_v1.4-354-gd17726a` relea
 - Toolkit 0.8.0 (Startup & Session Memory): 238,404 B flash (+1,096 B), 7.2 KB free, +24 B RAM (heap 4,448 B).
   Display and navigation fixes: 238,412 B (+8 B).
 - Toolkit 0.8.1 (visual style prototype, Signal Hunt only): 238,676 B flash (+264 B), 6.9 KB free, RAM unchanged.
+- Toolkit 0.8.2 (PULSE CAL and trigger EXTERNAL left out, `nanovna.h`): 234,116 B flash (-4,560 B), 11.4 KB free,
+  RAM -96 B (heap 4,544 B).
 Report the flash/RAM/stack delta of every change against this baseline.
 
 ## Upstream code facts worth knowing
