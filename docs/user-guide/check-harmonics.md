@@ -27,6 +27,11 @@ depend on it.
 
 Touch **FUND FREQ** and type the transmit frequency, then transmit. The measurement starts at once.
 
+![Typing the transmit frequency](images/frequency-keypad.png)
+
+Finish with **M** for MHz. The left arrow deletes a digit; **on an empty field it cancels** and closes the
+keypad without a change. This works on every number keypad.
+
 Or let the tinySA look for it: transmit, and touch **AUTO FIND**. Check the frequency it found, then touch
 **USE THIS**.
 
@@ -78,6 +83,7 @@ measuring.
 | FUNDAMENTAL NOT FOUND | Is the transmitter on? Is the typed frequency right? It must be within about 60 kHz |
 | No signal above -60 dBm found | Use less attenuation, but stay below -25 dBm at the input |
 | DIST CHECK is gray | It needs a measured fundamental. Transmit and wait for the first result |
+| It keeps switching between readings and "Measuring..." | The carrier is modulated. Switch the audio, tone and CTCSS off |
 | Amber or red warning | Stop transmitting and add attenuation |
 
 The Toolkit does not judge the result. Compare it with the limits that apply to your transmitter and

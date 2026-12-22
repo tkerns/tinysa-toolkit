@@ -671,7 +671,7 @@ Flash +136 B (234,572 B in all, 10.9 KB free; 6,068 B above the 5 KiB reserve), 
 ## Display fixes found with the screenshot generator (0.8.6)
 
 `tools/screenshots/` runs the compiled drawing code on a PC. Its pictures showed three faults, fixed in 0.8.6
-and checked in the same emulator; not checked on the device yet. No measurement, RF or storage code changed.
+and checked in the same emulator, then passed on the device (2026-12-21). No measurement, RF or storage code changed.
 
 1. **Notes in the warning colour.** The first footer note ("dBc: level relative to ...", in Signal Hunt "Level:
    strongest point ...") was amber although there was no warning: `hc_warning()` left amber in its colour
@@ -688,8 +688,8 @@ no new warnings.
 
 ## Fixes after the 0.8.4 bench test (0.8.5)
 
-The causes below come from the code and match what was seen; the retest on the device is open
-(`docs/roadmap.md`).
+The causes below come from the code and match what was seen. All four fixes passed on the device
+(2026-12-21, `docs/roadmap.md`).
 
 1. **Receiver Test did not come back as Last tool.** It did open, but its page was never drawn. A
    generator with modulation stays inside `sweep()` until the user does something, and the page is drawn

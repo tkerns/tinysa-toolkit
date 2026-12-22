@@ -277,6 +277,38 @@ First sideband at +/-2.4 kHz: about -55.6 dBm, -5.0 dB relative; expected -5.7 d
 +/-3.0 kHz: -56.7 dBm, -6.1 dB relative; expected -6.3 dB. Encouraging, but read from photographs and
 not a calibrated fit of all sidebands.
 
+### Result 7: noise, slope shape and level on the carrier (0.8.5)
+
+Reported by Tom on 2026-12-21, IFR 1600 direct at low level, classic zero span, RBW 30 kHz, 0 dB attenuation,
+sweep about 12.7 ms on the screen. Ten traces of 450 readings, unchanged, and Tom's report with the full tables:
+`docs/bench-results/0.8.5-0.8.6/`. All numbers in the report were recomputed from the traces and agree.
+
+**Noise**, unmodulated carrier, 30 kHz beside it:
+
+| Input | Mean | Seen in 450 readings |
+|---|---|---|
+| -30 dBm | -41.7 dBm | one value only |
+| -50 dBm | -62.2 dBm | one value only |
+| -70 dBm | -82.2 dBm | three values, 90 % in the middle one: about 0.15 dB RMS of noise before rounding (calculated) |
+
+One value only does not mean no noise: it means the noise stayed inside one 0.5 dB step in that sweep.
+
+**Slope**, three sweeps of 100 kHz: 0.90-0.91 dB/kHz between 25 and 35 kHz, on both sides, at 146.52 and at
+446 MHz. After removing the level difference the curves agree within 0.3 dB RMS, 0.75 dB at most. Three
+static readings were 0.23 to 0.42 dB above the swept curve. The time between the first and the repeated sweep is
+not known, so this is **not** a drift test.
+
+**On the carrier**, unmodulated and with FM +/-5 kHz requested: both traces look the same, -30.2 dBm with two
+values. **Not conclusive:** nothing in the FM trace shows that FM was on. FM would touch the edges of the filter
+top twice per audio cycle, about 25 times in the sweep; no such pattern is there. Either the top is flat enough,
+or the IFR was not modulating.
+
+Two further things in the traces, causes unknown:
+- Both carrier traces dip by one step for about 13 readings, four times a sweep, about every 113 readings
+  (3.2 ms, about 310 Hz). It is there without FM too, so it comes from the tinySA or the IFR, not from the test.
+- At +35 kHz neighbouring readings are related (correlation 0.48; 0.19 at -70 dBm). The chip may not deliver a
+  fully new value for every reading, so the useful rate may be below 35,400 a second.
+
 ### Result 6: backup registers
 
 Not run as described. From the 0.8.4 bench test: Signal Hunt with its frequency, and the Receiver Test

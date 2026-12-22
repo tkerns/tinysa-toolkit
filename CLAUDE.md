@@ -27,8 +27,9 @@ original spectrum analyzer functionality accessible.
   are deferred.
 - Milestone 9 (in progress): Startup & Session Memory, toolkit 0.8.0 (RTC backup registers).
 - Hardware experiments 1-5 done (2026-12-21, `docs/hardware-experiments.md`).
-- Next: retest 0.8.6 (0.8.5 and three display fixes), then live FM deviation in the steps of `docs/fm-deviation-plan.md` (a proposal
-  until Tom approves it), then CTCSS frequency.
+- 0.8.5 and 0.8.6 bench tested by Tom (2026-12-21): all fixes passed (`docs/roadmap.md`).
+- Next: Harmonic Check on a modulated carrier (small fix, proposed), traces with known FM (step 3 of
+  `docs/fm-deviation-plan.md`, a proposal until Tom approves it), then CTCSS frequency.
 - Flash goal: at least 5 KB free at project completion.
 - `docs/roadmap.md` is the canonical feature checklist (Planned / Implemented / Bench-tested /
   Validated): update it with every milestone and every test Tom reports.

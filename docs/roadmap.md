@@ -26,7 +26,7 @@ Status levels, each one includes the ones before it:
 | RF power with external attenuation | | Planned | |
 | Attenuator Profiles (8 named losses, picked with EXT GAIN) | 0.5.0 | Bench-tested | saving, persistence across a power cycle, selection, and clearing of the name on a manual EXT GAIN passed. Profiles survived the update to 0.6.0 (72f57ea). Not tested: `clearconfig` (it would erase the calibration). Deferred: power rating and warnings, SD import/export |
 | Spectral Purity (close-in, 200 kHz / 2 MHz / 20 MHz) | 0.5.0 | Bench-tested | all three spans, carrier loss detected and recovered. IFR 1600 146.520 MHz -30 dBm: carrier -30.3 dBm; recurring peaks at -314.0 and -376.4 kHz, other peaks changed frequency between sweeps. Open: a known spur or sideband level against a reference, a second signal next to the carrier, clamped range. Peak persistence ("Seen n/5") 0.6.0: identifies recurring peaks; displayed peaks sometimes showed 0/5: fixed in 388f697 (every peak of a sweep gets an entry; Seen counts this sweep, so a shown peak is 1/5 or more), regression test passed |
-| FM deviation, live | | Planned | slope detection beside the carrier. Experiments 1 and 3 (2026-12-21) make it look feasible: 9.2 dB swing at +/-5 kHz, 9.0 expected; same swing at 3 kHz audio and at -50 dBm. Accuracy and speech not established. Design, risks and steps: `docs/fm-deviation-plan.md`. About 2-2.6 KB |
+| FM deviation, live | | Planned | slope detection beside the carrier. Experiments 1 and 3 (2026-12-21) make it look feasible: 9.2 dB swing at +/-5 kHz, 9.0 expected; same swing at 3 kHz audio and at -50 dBm. Noise on the slope is low (Result 7). Next: traces with known FM, step 3 of the plan. Accuracy and speech not established. Design, risks and steps: `docs/fm-deviation-plan.md`. About 2-2.6 KB |
 | FM deviation, Bessel test tone | | Planned | possible precision test, separate from live deviation. Experiment 5: nulls at +/-2.4 and +/-5.5 kHz seen, about -34 dB. Method: line fit with a known test tone: narrow sweep, levels of the carrier and sidebands at n x tone frequency, modulation index fitted to the Bessel functions (computed, no table), deviation = index x tone. Shows carrier null points as a cross-check. Upstream MEASURE > FM (-3 dB width) only as a coarse estimate. Single sine tone only, not voice. About 1.5-2 KB. Can be tried first with no code: IFR FM 1 kHz tone, +/-2.405 kHz: the carrier must vanish |
 | CTCSS frequency and deviation | | Planned | no FM demodulator: slope detection (tune 1-2 kHz off the carrier, the RBW filter skirt turns FM into level changes) in zero span, 450 points over 0.5 s = 900 samples/s, tone period from interpolated zero crossings. Frequency possibly good enough to name the tone (adjacent tones 2.4-3.5 Hz apart); deviation would need the filter slope calibrated, likely unreliable. Experiment 4 (2026-12-21): 67.0, 69.3, 100.0 and 250.3 Hz visible at +/-0.6 kHz, about 1 dB swing. Naming the tone, false detections and operation with voice untested; sampling at 900 a second would alias voice onto the tones, see `docs/fm-deviation-plan.md`. After FM deviation. About 1.5-2 KB for frequency only |
 | Receiver Test: receiver sensitivity (12 dB SINAD / 10 dB S/N, squelch opens and closes, MDS) | 0.7.0 | Bench-tested | upstream's low output generator; nominal level at the radio with EXT GAIN profiles, in dBm and uV across 50 ohm; results marked as measured (meter) or judged (by ear, seen). Bench test (7b6f164, IFR 1600): RF off on entry, RF ON/OFF, muting on frequency, modulation, profile changes and on leaving passed; level stepping, profile selection, dBm/uV values, recording and clearing results passed. See the 0.7.0 record. Open: absolute output level accuracy, modulation accuracy, leakage, real receiver sensitivity measurements against the IFR generator |
@@ -38,8 +38,8 @@ Status levels, each one includes the ones before it:
 | Better touch navigation (tile interface) | | Planned | decided after more use of the form rows |
 | Smooth digits | 0.8.3 | Bench-tested | big readings of Signal Hunt, edges calculated from the keypad digits (`docs/toolkit.md`). +320 B. Tom on the device (2026-12-21): the digits look nice; Signal Hunt zero span passed with 0.8.4. Open: stack headroom (`threads`) |
 | PULSE CAL and trigger EXTERNAL left out | 0.8.2 | Implemented | frees 4,560 B (`docs/toolkit.md`). To test: 14 self tests, TRIGGER menu (AUTO, NORMAL, SINGLE in zero span), AUTO SAVE and INTERNALS in their new places, Signal Hunt tone and LISTEN |
-| Toolkit visual style | 0.8.4 | Bench-tested | Signal Hunt since 0.8.1, all Toolkit screens, their keypads and message boxes since 0.8.4 (+136 B; the spectrum and the classic interface keep their colours): charcoal, teal and off-white, flat buttons, warning colours for warnings only, big readings in the keypad digits (`docs/toolkit.md`). +264 B. Tested on the device by Tom (2026-12-21): number keypads, also the moved keys m, u, n and ENTER; the display transitions tested with 0.8.4 passed. Found: DIST CHECK and RESET PEAK stayed grey while usable, fixed in 0.8.5, to retest. Open: readability in sunlight, screenshots |
-| Startup & Session Memory | 0.8.0 | Implemented | startup screen Toolkit Home (default), Classic or Last Tool ("Start with" row on the home screen); each tool keeps its settings between tools; last tool and its settings kept across power cycles in the RTC backup registers, no flash writes. RF always starts off. Never restored: RF on, results, HOLD, a distortion check, EXT GAIN. +1,096 B flash, +24 B RAM. Bench test with 0.8.4: Signal Hunt came back with its page and frequency; Receiver Test kept its frequency and RF stayed off, but the Toolkit home was shown: fixed in 0.8.5, to retest. **RF off at startup: seen for Receiver Test as Last tool; the classic generator and a preset saved with RF ON (checklist items 4 and 5) are still to be checked on the IFR** |
+| Toolkit visual style | 0.8.4 | Bench-tested | Signal Hunt since 0.8.1, all Toolkit screens, their keypads and message boxes since 0.8.4 (+136 B; the spectrum and the classic interface keep their colours): charcoal, teal and off-white, flat buttons, warning colours for warnings only, big readings in the keypad digits (`docs/toolkit.md`). +264 B. Tested on the device by Tom (2026-12-21): number keypads, also the moved keys m, u, n and ENTER; the display transitions tested with 0.8.4 passed. Found: DIST CHECK and RESET PEAK stayed grey while usable, fixed in 0.8.5, passed. Open: readability in sunlight, screenshots |
+| Startup & Session Memory | 0.8.0 | Bench-tested | startup screen Toolkit Home (default), Classic or Last Tool ("Start with" row on the home screen); each tool keeps its settings between tools; last tool and its settings kept across power cycles in the RTC backup registers, no flash writes. RF always starts off. Never restored: RF on, results, HOLD, a distortion check, EXT GAIN. +1,096 B flash, +24 B RAM. Bench test with 0.8.4: Signal Hunt came back with its page and frequency; Receiver Test kept its frequency and RF stayed off, but the Toolkit home was shown: fixed in 0.8.5, passed with FM 3k, AM 30 % and CW. **RF off at startup: seen for Receiver Test as Last tool; the classic generator and a preset saved with RF ON (checklist items 4 and 5) are still to be checked on the IFR** |
 
 ## Flash budget (after 0.7.0, audit of 2026-12-20)
 
@@ -259,17 +259,33 @@ Toolkit 0.8.4 (`925961d`), IFR 1600.
   4. Signal Hunt: RESET PEAK grey although it worked.
 - No RF measurement is promoted to Validated by these tests.
 
-Retest list for 0.8.5, to be done with 0.8.6 (it contains 0.8.5 and three display fixes):
-1. Receiver Test, FM 3k, Start with Last tool, off and on: the Receiver Test page, RF OFF, without a
-   touch. Again with CW and AM 30 %. Then Signal Hunt once.
-2. RF ON, watch the IFR, press FREQ: SIG drops to its baseline **while the keypad is open**, before a
-   digit is typed. Also when the keypad is cancelled. RF ON afterwards works at the right level.
-3. The same for MOD and EXT GAIN.
-4. Harmonic Check: DIST CHECK turns white by itself with a carrier, grey when the carrier goes off.
-5. Signal Hunt: RESET PEAK turns white with the first level, in 200 kHz and zero span. No flicker.
-6. 14 self tests.
-7. New in 0.8.6: the first note at the bottom of Harmonic Check, Spectral Purity and Signal Hunt is grey without a
-   warning, amber or red with one. EXT GAIN list and the Loss row of a profile: the value is complete.
-   Receiver Test, MARK RESULT and BACK: one clean title.
-8. For the screenshot generator (`tools/screenshots/`): save one or two real screenshots, such as the Toolkit
-   home and Harmonic Check, to compare with `docs/user-guide/images/`.
+## Bench-test record: 0.8.5 and 0.8.6 (reported 2026-12-21)
+
+IFR 1600. Tom's two reports and ten traces: `docs/bench-results/0.8.5-0.8.6/`.
+
+0.8.5 (`7fadf5a`), all four fixes passed:
+- RF mute: with RF ON, FREQ drops the IFR signal to its baseline before anything is typed; MOD and EXT GAIN mute at once.
+- Last tool: Receiver Test comes back without a touch with FM 3k, AM 30 % and CW, settings kept, RF off.
+- DIST CHECK turns white with a carrier, grey without, white again. RESET PEAK turns white by itself in 200 kHz
+  and zero span. No flicker.
+- 14 self tests.
+
+0.8.6 (`2158970`), all three display fixes passed:
+- Notes grey without a warning in Harmonic Check, Spectral Purity and Signal Hunt; amber at -20 dBm, red at -8 dBm.
+- EXT GAIN list and Loss row complete with the profiles stored on the device; MARK RESULT and BACK with clean titles.
+- RF mute on FREQ again, no flicker, 14 self tests. The rest of the 0.8.5 list was not repeated on 0.8.6.
+
+Observations, no firmware change yet:
+1. **Harmonic Check on a modulated carrier** alternates between readings and "Measuring...", DIST CHECK goes grey.
+   Matches the code: `hc_analyze()` sets all bands up again as soon as one sweep finds the peak more than
+   3,125 Hz off, and FM +/-5 kHz does that all the time. No wrong readings, but unusable. Proposal (first
+   priority, small): set up again only after several sweeps in a row off to the same side by about the same
+   amount. Up to 5 kHz off, H8 is 40 kHz off its centre, still well inside its +/-100 kHz band, so the readings in
+   between stay valid. The guide now asks for an unmodulated carrier.
+2. **FREQ keypad seemed to have no cancel.** It has one, from upstream: the left arrow key on an empty field. Then
+   the frequency stays and RF stays off (from the code, not tested on the device). Proposal: no change to the shared keypad; the
+   guide explains it. A visible CANCEL can be looked at if this is not enough.
+3. The tinySA acted oddly late in the 0.8.5 session, battery suspected, no fault described. Watch for it.
+
+Open: cancel in the FREQ keypad with RF ON; real screenshots to compare with `docs/user-guide/images/`.
+No RF measurement is promoted to Validated by these tests.

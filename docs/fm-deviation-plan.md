@@ -38,6 +38,27 @@ What follows from it:
 - **The level must be followed**: 1 dB of change is about 5 % of the reading.
 - **AM reads as deviation**: 5 % AM looks like about 0.5 kHz.
 
+### With the measured noise (2026-12-21)
+
+The bench gave far less noise than the 0.25 and 0.5 dB assumed above: about 0.15 dB at -70 dBm, and too little to
+see at -30 and -50 dBm (0.05 dB is assumed below). The same model with the slope measured on the bench, 16
+sweeps per case, average reading in kHz:
+
+| Noise | Set | Raw peak | Curve fit 5 | Curve fit 7 | From RMS (sine only) |
+|---|---|---|---|---|---|
+| 0.05 dB | no FM | 0.13 | 0.11 | 0.09 | 0.06 |
+| | 1.0 kHz | 1.13 | 1.14 | 1.12 | 1.02 |
+| | 2.5 kHz, 1 / 3 kHz audio | 2.56 / 2.57 | 2.59 / 2.65 | 2.58 / 2.58 | 2.51 / 2.51 |
+| | 5.0 kHz | 5.10 | 5.11 | 5.12 | 5.01 |
+| 0.15 dB | no FM | 0.53 | 0.43 | 0.35 | 0.28 |
+| | 1.0 kHz | 1.40 | 1.33 | 1.25 | 1.05 |
+| | 2.5 kHz, 1 / 3 kHz audio | 2.88 / 2.88 | 2.79 / 2.80 | 2.74 / 2.70 | 2.52 / 2.52 |
+| | 5.0 kHz | 5.31 | 5.29 | 5.24 | 5.02 |
+
+- Noise is no reason to stop. At -50 dBm and above the peak reads about 0.1 kHz high, at -70 dBm 0.2-0.4 kHz.
+- With little noise, smoothing hardly matters: the 0.5 dB steps remain. Decide on real traces.
+- This is still a model. It assumes independent readings and no AM; no accuracy follows from it.
+
 ## Design choices
 
 | Issue | Proposal |
@@ -135,9 +156,9 @@ the slope method.
 
 | | Bytes |
 |---|---|
-| Used by 0.8.5 | 234,692 |
-| Free | 11,068 |
-| Spendable above the 5 KiB reserve | **5,948** |
+| Used by 0.8.6 | 234,716 |
+| Free | 11,044 |
+| Spendable above the 5 KiB reserve | **5,924** |
 | FM deviation (estimate) | 2,000-2,600 |
 | CTCSS frequency (estimate) | 1,500-2,000 |
 | Left for Repeater Tools and the rest | about 1,300-2,400 |
@@ -147,8 +168,9 @@ upstream's trace buffer; the curve takes under 100 B.
 
 ## Steps, each reviewed before the next
 
-1. **Retest 0.8.5** (the four fixes, list in `docs/roadmap.md`).
-2. **Short bench session, no new code**, classic zero span, RBW 30 kHz, 146.520 MHz:
+1. **Retest 0.8.5** (the four fixes): **done, passed** on 2026-12-21.
+2. **Mostly done** (Result 7 in `docs/hardware-experiments.md`): a and c passed, 446 MHz has the same slope; b is not
+   conclusive, the 30 minute repeat is open. **Short bench session, no new code**, classic zero span, RBW 30 kHz, 146.520 MHz:
    a. Noise: IFR unmodulated, on the slope at 146.550 MHz, -30, -50 and -70 dBm: height of the trace.
    b. AM check: on 146.520 MHz itself, FM off, then +/-5 kHz: does the level stay flat?
    c. The slope: static level every 2.5 kHz from +20 to +40 kHz, and from -20 to -40 kHz.
@@ -156,6 +178,21 @@ upstream's trace buffer; the curve takes under 100 B.
 3. **Traces to the PC.** Save zero span traces at known deviations and test the calculation on the PC
    with real data. No flash, and the method can be changed freely. Over USB this needs Tom's go-ahead
    for the exact commands; saving to the SD card is the alternative.
+   The smallest useful set, all in **one session**: RBW 30 kHz, IFR -30 dBm unless noted, one CSV each:
+
+   | # | Tuned to | IFR | Why |
+   |---|---|---|---|
+   | 1 | 146.520, span 100 kHz | unmodulated | the calibration curve |
+   | 2 | 146.550, zero span | FM 1 kHz, +/-1.0 kHz | smallest deviation |
+   | 3, 4 | 146.550 | FM 1 kHz, +/-2.5 kHz, twice | repeatability |
+   | 5 | 146.550 | FM 1 kHz, +/-5.0 kHz | largest deviation; proves that FM is on |
+   | 6 | **146.520**, IFR untouched after 5 | the same FM | the open question of test b |
+   | 7 | 146.550 | FM 3 kHz, +/-2.5 kHz | do fast peaks survive |
+   | 8, 9 | 146.550 | as 3, at -50 and -70 dBm | does the curve of -30 dBm hold |
+   | 10 | 146.520 | AM 1 kHz, 10 %, no FM | is AM seen |
+
+   A photo of each screen shows the sweep time; the 1 kHz tone in the trace also gives the real reading rate. Not
+   needed now: 446 MHz again, more unmodulated noise traces, the 30 minute drift test (before step 5).
 4. **Experimental FM page** with calibration, live deviation, peak hold and the warnings above. Test
    tones only.
 5. **Validation against the IFR**: -20 to -60 dBm; +/-1, 2.5, 3.5 and 5 kHz; 300 Hz, 1 kHz and 3 kHz;
