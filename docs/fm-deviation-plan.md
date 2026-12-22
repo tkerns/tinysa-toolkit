@@ -49,12 +49,54 @@ What follows from it:
 | Unwanted AM | On the carrier, at the flat top of the filter, FM hardly changes the level but AM does. A check there gives an AM figure to warn with |
 | RSSI steps | 0.5 dB is about 0.55 kHz here. Smoothing over a few readings also reduces this |
 | Sampling | Upstream's fast zero span, unchanged. Between two sweeps nothing is measured, so voice peaks are missed: hold the highest peak over several seconds |
-| Peak | Smooth over 3-5 readings (3 kHz audio must survive), then the highest and lowest offset. For a test tone also the value from RMS: if the two disagree, noise or distortion is present |
+| Peak | A 5-point curve-fit filter, not a plain average (see Smoothing), then the highest and lowest offset. For a test tone also the value from RMS: if the two disagree, noise or distortion is present |
 | Confidence | No single percentage. Plain states: NOT CALIBRATED, LEVEL CHANGED, AM PRESENT, OUT OF RANGE (swing leaves the calibrated curve), TOO NOISY. No number is shown when the curve does not cover it |
 | Nearby signals | The filter is centred 30 kHz beside the carrier, on or near the next channel. A signal there spoils the reading. Direct sampling at the transmitter avoids most of this; offer the other side too |
 | Input level | Receiver input only through the sampler and attenuators; the existing level warnings and EXT GAIN profiles apply |
 
 The page would carry the word EXPERIMENTAL until step 5 is passed.
+
+## Smoothing and real peaks
+
+Smoothing lowers noise, but also lowers fast audio, so real deviation peaks would read too low. How much
+is left of a sine at 35,400 readings a second (calculated), and how much noise remains:
+
+| Filter | 1 kHz | 2 kHz | 3 kHz | 5 kHz | Noise left |
+|---|---|---|---|---|---|
+| none | 100 % | 100 % | 100 % | 100 % | 100 % |
+| average of 3 | 99 % | 96 % | 91 % | 76 % | 58 % |
+| average of 5 | 97 % | 88 % | **74 %** | 37 % | 45 % |
+| **curve fit over 5** | 100 % | 100 % | **99 %** | 95 % | 70 % |
+| curve fit over 7 | 100 % | 99 % | 97 % | 81 % | 58 % |
+| curve fit over 9 | 100 % | 98 % | 92 % | 54 % | 51 % |
+
+"Curve fit" is a Savitzky-Golay filter: a parabola through the readings instead of their average, so a
+rounded peak keeps its height. The cost is the same as an average: fixed whole-number weights
+(-3, 12, 17, 12, -3, divided by 35).
+
+Simulated reading for a real +/-2.5 kHz:
+
+| RSSI noise (RMS) | Filter | 1 kHz audio | 3 kHz | 5 kHz | No FM at all |
+|---|---|---|---|---|---|
+| none | average of 5 | 2.41 | 1.93 | 1.00 | 0 |
+| | curve fit over 5 | 2.55 | 2.57 | 2.48 | 0 |
+| | curve fit over 7 | 2.56 | 2.51 | 2.10 | 0 |
+| 0.25 dB | none | 2.90 | 2.96 | 2.99 | 0.69 |
+| | curve fit over 5 | 2.84 | 2.81 | 2.71 | 0.56 |
+| | curve fit over 7 | 2.77 | 2.69 | 2.31 | 0.46 |
+| 0.5 dB | none | 3.40 | 3.43 | 3.52 | 1.39 |
+| | curve fit over 5 | 3.16 | 3.13 | 3.06 | 1.02 |
+| | curve fit over 7 | 3.01 | 2.99 | 2.58 | 0.83 |
+
+- **A plain average of 5 is ruled out**: it loses a quarter of a real 3 kHz peak.
+- **Start with the curve fit over 5**, and compare 7 on real data.
+- **No filter removes the noise error.** With 0.5 dB of noise even the best one still reads about 0.5 kHz
+  too high. The unmodulated carrier shows how large this is ("No FM at all"), so it can be measured during
+  calibration. Whether subtracting it is reliable must be tested; otherwise show TOO NOISY.
+- **Too low can look right:** an average that loses real peaks can hide the noise error. Validation must
+  therefore include 3 kHz audio and a noisy level, not only 1 kHz.
+- Not in the model: averaging inside the receiver chip itself. The bench gave about the same swing at
+  1 and 3 kHz, read by eye to about 10 %.
 
 ## CTCSS frequency, after FM deviation
 
@@ -117,7 +159,7 @@ upstream's trace buffer; the curve takes under 100 B.
 4. **Experimental FM page** with calibration, live deviation, peak hold and the warnings above. Test
    tones only.
 5. **Validation against the IFR**: -20 to -60 dBm; +/-1, 2.5, 3.5 and 5 kHz; 300 Hz, 1 kHz and 3 kHz;
-   five readings each, on two days. The worst error found becomes the stated accuracy, or the feature
+   five readings each, on two days. Watch for readings that fall as the audio frequency rises. The worst error found becomes the stated accuracy, or the feature
    is dropped.
 6. **Speech**, compared with the IFR's peak deviation meter, then on a repeater through the sampler.
 7. **CTCSS frequency**, first on captured data as in step 3.

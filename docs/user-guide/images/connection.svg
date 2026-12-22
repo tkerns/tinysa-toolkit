@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 250" width="760" height="250" font-family="Arial, Helvetica, sans-serif" role="img" aria-label="Transmitter, 40 dB power attenuator, 30 dB attenuator and tinySA in a row, with the level after each step">
+<rect width="760" height="250" fill="#ffffff"/>
+<g stroke="#18454f" stroke-width="4"><path d="M160 95H200M340 95H380M520 95H560"/></g>
+<g fill="#eef4f5" stroke="#18454f" stroke-width="2"><rect x="20" y="50" width="140" height="90" rx="6"/><rect x="200" y="50" width="140" height="90" rx="6"/><rect x="380" y="50" width="140" height="90" rx="6"/><rect x="560" y="50" width="180" height="90" rx="6"/></g>
+<g fill="#182028" font-size="17" text-anchor="middle"><text x="90" y="90">Transmitter</text><text x="270" y="82">Attenuator 1</text><text x="270" y="106" font-weight="bold">40 dB</text><text x="450" y="82">Attenuator 2</text><text x="450" y="106" font-weight="bold">30 dB</text><text x="650" y="90">tinySA</text><text x="650" y="112" font-size="14">RF input</text><text x="90" y="112" font-size="14">5 W</text></g>
+<g fill="#182028" font-size="15" text-anchor="middle"><text x="180" y="35" font-weight="bold">+37 dBm</text><text x="360" y="35" font-weight="bold">-3 dBm</text><text x="540" y="35" font-weight="bold">-33 dBm</text><text x="270" y="165">must be rated</text><text x="270" y="184">for the full 5 W</text><text x="450" y="165">sees 0.5 mW</text><text x="650" y="165">target: -30 dBm</text><text x="650" y="184">or a little less</text></g>
+<text x="380" y="228" fill="#9a2a1e" font-size="16" font-weight="bold" text-anchor="middle">Never connect a transmitter directly to the tinySA.</text>
+</svg>

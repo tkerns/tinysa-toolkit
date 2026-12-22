@@ -168,7 +168,7 @@ lines match within about 1 dB, a Bessel line fit can give deviation to a few per
 ### 6. RTC backup register retention (for Startup & Session Memory)
 
 Uses upstream's own SAVE SETTINGS, which keeps its state in the same backup registers, so it
-needs no new code. CONFIG: SAVE SETTINGS checked.
+needs no new code. PRESET: SAVE SETTINGS checked.
 a. Classic analyzer: set START 100 MHz, STOP 110 MHz. Switch off with the power switch (USB
    unplugged), wait 1 minute, switch on: are 100-110 MHz back?
 b. The same with a longer wait (an hour or overnight).

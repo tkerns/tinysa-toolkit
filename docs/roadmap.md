@@ -175,7 +175,7 @@ Bench checklist (0.8.0):
    GAIN is 0 and no profile is named.
 7. Session memory without power cycle: Harmonic Check at 146.52, Spectral Purity at 446.0,
    Signal Hunt at 144.2: going between them, each comes back at its own frequency.
-8. SAVE SETTINGS off (CONFIG): Last tool starts at Toolkit Home; the preference is kept.
+8. SAVE SETTINGS off (PRESET): Last tool starts at Toolkit Home; the preference is kept.
 9. Classic analyzer unchanged: the 14 self tests, tinySA-App, the USB `menu` command indices.
 10. Experiment 6 (backup retention: power off 1 min, 1 h, USB connected, firmware update).
 

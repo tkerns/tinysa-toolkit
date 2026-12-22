@@ -20,3 +20,5 @@ Rubbish*
 desktop.ini
 *.xml
 .megaignore
+# Toolkit user guide pictures (*png is ignored above)
+!docs/user-guide/images/*.png
