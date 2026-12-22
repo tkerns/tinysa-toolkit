@@ -11,7 +11,7 @@ Classic main menu (level 0)          MODE screen
   ... MODE, TOOLKIT  ───────┐          ... Calibration Output, tinySA Toolkit ──┐
                             v                                                   v
                  Toolkit home (level 1, full screen)
-                   tinySA Toolkit 0.8.5
+                   tinySA Toolkit 0.8.6
                    Band Scan  >
                    Harmonic Check  >             -> Harmonic Check (below)
                    Spectral Purity >             -> Spectral Purity (below)
@@ -521,7 +521,7 @@ EXT GAIN on the Harmonic Check and Spectral Purity pages.
   **Delete this profile**, **Save all profiles**, BACK. Edits stay in RAM ("not saved" in the
   title) until SAVE; they survive leaving the screen, not a power cycle.
 - **EXT GAIN** on the Harmonic Check / Spectral Purity pages opens a list of the profiles
-  ("Bird 40dB   EXT GAIN -40.0 dB"), "Type an EXT GAIN value" (the keypad as before) and BACK.
+  ("Bird 40dB  EXT GAIN -40.0"), "Type an EXT GAIN value" (the keypad as before) and BACK.
   Picking a profile sets EXTERNAL GAIN = -loss; the level line then shows its name:
   "At the source: +12.6 dBm  (Bird 40dB -40.0 dB)".
 - **The name is shown only while the gain is the one the profile set.** Any other EXTERNAL GAIN
@@ -667,6 +667,24 @@ Also fixed: the "From peak" label was partly covered by its value.
 
 Flash +136 B (234,572 B in all, 10.9 KB free; 6,068 B above the 5 KiB reserve), RAM unchanged (heap
 4,544 B), no new warnings.
+
+## Display fixes found with the screenshot generator (0.8.6)
+
+`tools/screenshots/` runs the compiled drawing code on a PC. Its pictures showed three faults, fixed in 0.8.6
+and checked in the same emulator; not checked on the device yet. No measurement, RF or storage code changed.
+
+1. **Notes in the warning colour.** The first footer note ("dBc: level relative to ...", in Signal Hunt "Level:
+   strongest point ...") was amber although there was no warning: `hc_warning()` left amber in its colour
+   result when it returned "no warning". Now it returns grey then. The warnings themselves were right.
+2. **EXT GAIN texts cut off.** A button text holds 31 characters (`ui_button_t`, nanovna.h); the profile list
+   behind EXT GAIN and the Loss row were longer and lost their end ("EXT GAIN -40.0 d"). Shortened, so
+   the longest name and value fit.
+3. **MARK over RX TEST.** Upstream does not clear the title row of a side menu. The Toolkit did so only when a
+   page appeared, not when MARK RESULT or its BACK changed the menu. Now `toolkit_process()` draws the page
+   in full once when the menu changes.
+
+Flash +24 B (234,716 B in all, 10.8 KB free; 5,924 B above the 5 KiB reserve), RAM unchanged (heap 4,536 B),
+no new warnings.
 
 ## Fixes after the 0.8.4 bench test (0.8.5)
 

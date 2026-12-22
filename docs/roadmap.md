@@ -61,6 +61,7 @@ After 0.8.2 (PULSE CAL and trigger EXTERNAL left out, -4,560 B): 234,116 B used,
 After 0.8.3 (smooth digits, +320 B): 234,436 B used, 11,324 B free, **6,204 B spendable**.
 After 0.8.4 (style on all Toolkit screens, +136 B): 234,572 B used, 11,188 B free, **6,068 B spendable**.
 After 0.8.5 (four fixes, +120 B): 234,692 B used, 11,068 B free, **5,948 B spendable**.
+After 0.8.6 (three display fixes, +24 B): 234,716 B used, 11,044 B free, **5,924 B spendable**.
 Compiler options give nothing safe: `-falign-functions=16` has no effect at `-Og`, `-Os` for the
 Toolkit code alone saves 8 B, LTO or other flags would change upstream's RF timing and the
 reproducible build.
@@ -258,7 +259,7 @@ Toolkit 0.8.4 (`925961d`), IFR 1600.
   4. Signal Hunt: RESET PEAK grey although it worked.
 - No RF measurement is promoted to Validated by these tests.
 
-Retest list for 0.8.5:
+Retest list for 0.8.5, to be done with 0.8.6 (it contains 0.8.5 and three display fixes):
 1. Receiver Test, FM 3k, Start with Last tool, off and on: the Receiver Test page, RF OFF, without a
    touch. Again with CW and AM 30 %. Then Signal Hunt once.
 2. RF ON, watch the IFR, press FREQ: SIG drops to its baseline **while the keypad is open**, before a
@@ -267,3 +268,8 @@ Retest list for 0.8.5:
 4. Harmonic Check: DIST CHECK turns white by itself with a carrier, grey when the carrier goes off.
 5. Signal Hunt: RESET PEAK turns white with the first level, in 200 kHz and zero span. No flicker.
 6. 14 self tests.
+7. New in 0.8.6: the first note at the bottom of Harmonic Check, Spectral Purity and Signal Hunt is grey without a
+   warning, amber or red with one. EXT GAIN list and the Loss row of a profile: the value is complete.
+   Receiver Test, MARK RESULT and BACK: one clean title.
+8. For the screenshot generator (`tools/screenshots/`): save one or two real screenshots, such as the Toolkit
+   home and Harmonic Check, to compare with `docs/user-guide/images/`.

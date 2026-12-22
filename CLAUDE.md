@@ -27,7 +27,7 @@ original spectrum analyzer functionality accessible.
   are deferred.
 - Milestone 9 (in progress): Startup & Session Memory, toolkit 0.8.0 (RTC backup registers).
 - Hardware experiments 1-5 done (2026-12-21, `docs/hardware-experiments.md`).
-- Next: retest 0.8.5, then live FM deviation in the steps of `docs/fm-deviation-plan.md` (a proposal
+- Next: retest 0.8.6 (0.8.5 and three display fixes), then live FM deviation in the steps of `docs/fm-deviation-plan.md` (a proposal
   until Tom approves it), then CTCSS frequency.
 - Flash goal: at least 5 KB free at project completion.
 - `docs/roadmap.md` is the canonical feature checklist (Planned / Implemented / Bench-tested /
@@ -112,6 +112,10 @@ a `.bin`/`.hex` byte-identical to the official `tinySA4_v1.4-354-gd17726a` relea
 (SHA-256 `1505172e...1801`). Official release files are kept outside the repo in
 `C:\Projects\tinysa-reference\`.
 
+User guide pictures: `tools/screenshots/render.py` runs the built ELF in a CPU emulator (Unicorn) and saves what
+the firmware draws; the readings are invented (`screens.py`). Run it after every change to a Toolkit screen
+and look at the pictures: it also finds display faults. See `tools/screenshots/README.md`.
+
 ## Resource budgets (STM32F303xC), baseline v1.4-354-gd17726a
 
 - Flash: 212,492 of 245,760 B used, 33,268 B (32.5 KB) free. The last 16 KB (0x0803C000) hold
@@ -144,6 +148,7 @@ a `.bin`/`.hex` byte-identical to the official `tinySA4_v1.4-354-gd17726a` relea
 - Toolkit 0.8.3 (smooth digits in Signal Hunt): 234,436 B flash (+320 B), 11.1 KB free, RAM unchanged.
 - Toolkit 0.8.4 (style on all Toolkit screens): 234,572 B flash (+136 B), 10.9 KB free, RAM unchanged.
 - Toolkit 0.8.5 (fixes: Receiver Test restore, RF off before keypads, grey buttons): 234,692 B flash (+120 B), 10.8 KB free, heap 4,536 B.
+- Toolkit 0.8.6 (display fixes: note colour, cut-off EXT GAIN texts, MARK title): 234,716 B flash (+24 B), 10.8 KB free, RAM unchanged.
 Report the flash/RAM/stack delta of every change against this baseline.
 
 ## Upstream code facts worth knowing

@@ -1586,6 +1586,7 @@ static const char *hc_warning(float input, uint16_t *color)
   if (input >= -10.0f) return "Near the 0 dBm suggested maximum: add attenuation.";
   *color = LCD_TRACE_1_COLOR;
   if (input >= -25.0f) return "Above -25 dBm: the analyzer may add own harmonics.";
+  *color = LCD_DARK_GREY;                 // no warning: the caller's note in the colour of notes
   return NULL;
 }
 
@@ -2107,6 +2108,11 @@ void toolkit_process(bool completed)
   if (UI_OFF || !toolkit_full_screen()) {
     hc.shown = false;                     // drawn in full when the page comes back
     return;
+  }
+  static const menuitem_t *menu;          // MARK RESULT and its BACK: other buttons, the title row too
+  if (menu != menu_stack[menu_current_level]) {
+    menu = menu_stack[menu_current_level];
+    hc.full = true;
   }
   // draw_all() leaves REDRAW_AREA set while the page is shown (it draws nothing then): a keypad
   // or message box closed, so draw the page again, and clear it. Not in zero span: there
@@ -2802,7 +2808,7 @@ static void tkp_row(ui_button_t *b, int k, bool gain)
 {
   const tkp_profile_t *p = &tkp.p[k];
   if (p->name[0])
-    plot_printf(b->text, sizeof b->text, gain ? "%d  %s   EXT GAIN %+.1f dB" : "%d  %s   loss %.1f dB",
+    plot_printf(b->text, sizeof b->text, gain ? "%d  %s  EXT GAIN %+.1f" : "%d  %s   loss %.1f dB",   // 31 characters at most
                 k + 1, p->name, gain ? -p->loss : p->loss);
   else {
     plot_printf(b->text, sizeof b->text, "%d  (empty)", k + 1);
@@ -2839,7 +2845,7 @@ static UI_FUNCTION_ADV_CALLBACK(menu_tkp_edit_acb)
     switch (data) {
     case TKP_E_TITLE:  plot_printf(b->text, sizeof b->text, "PROFILE %d", tkp_edit + 1); break;
     case TKP_E_NAME:   plot_printf(b->text, sizeof b->text, "Name   %s", p->name[0] ? p->name : "(set a name)"); break;
-    case TKP_E_LOSS:   plot_printf(b->text, sizeof b->text, "Loss   %.1f dB  (EXT GAIN %+.1f dB)", p->loss, -p->loss); break;
+    case TKP_E_LOSS:   plot_printf(b->text, sizeof b->text, "Loss %.1f dB (EXT GAIN %+.1f)", p->loss, -p->loss); break;
     case TKP_E_DELETE: tk_label(b, "Delete this profile"); break;
     default:
       tk_label(b, tkp_dirty ? "SAVE all profiles (not saved)" : "Save all profiles");
