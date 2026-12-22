@@ -1,4 +1,4 @@
-<!-- The text of the GitHub pre-release toolkit-v0.8.7. Open: bench test of 0.8.7, RF off at startup. -->
+<!-- The text of the GitHub pre-release toolkit-v0.8.7. Updated 2026-12-22 after the bench test; the text on GitHub is older. -->
 
 The first release of tinySA Toolkit: firmware for the **tinySA Ultra** with simple, task-based RF tools for radio
 amateurs and repeater technicians. The original spectrum analyzer is still included.
@@ -53,7 +53,8 @@ Updating from the SD card has not been tested with this firmware.
 With an IFR 1600 service monitor as the signal source:
 
 - 0.8.6: the display fixes, the generator switching off when FREQ is opened, and all 14 self tests passed.
-- 0.8.7: **not tested on a tinySA yet.** Its only change, in Harmonic Check, was tested in a PC emulator.
+- 0.8.7: Harmonic Check stays steady on a carrier with FM, the generator output is off after power-on, and all 14
+  self tests passed.
 
 ## Known limits
 
@@ -66,9 +67,8 @@ With an IFR 1600 service monitor as the signal source:
   measured 24 to 26 %.
 - FM deviation and CTCSS cannot be measured yet.
 - Left out of the official firmware to make room: PULSE CAL and the external trigger.
-- The generator output is designed to be off after every power-on. Confirmed on the device for Receiver Test, **not yet
-  for the classic generator or a startup preset saved with the output on**: check it before connecting anything
-  sensitive to the RF port.
+- The generator output is off after power-on: seen on a service monitor for Receiver Test, the classic generator and
+  a startup preset saved with the output on. A very short burst during startup was not measured.
 
 ## File
 

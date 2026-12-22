@@ -19,14 +19,14 @@ Status levels, each one includes the ones before it:
 | Version identification | 0.1.0 | Bench-tested | VERSION screen, `info`, tinySA-App, 14 self tests |
 | Toolkit home screen and navigation | 0.2.0 | Bench-tested | open: generator -> Toolkit output off, `menu` numbers, row usability with gloves |
 | Band Scan (amateur bands and services, receive only) | 0.2.0 | Bench-tested | open: EXT GAIN cleared, 23 cm with ULTRA on and off |
-| Harmonic Check | 0.3.0 | Bench-tested | IFR 1600 146.520 MHz -30 dBm: read 146.5199 MHz, -30.3 dBm; -10 dB step followed; dBc stable with external attenuator changes. Open: dBc against known harmonics, UHF and ULTRA range, fundamental switched off, `threads` |
+| Harmonic Check | 0.3.0 | Bench-tested | IFR 1600 146.520 MHz -30 dBm: read 146.5199 MHz, -30.3 dBm; -10 dB step followed; dBc stable with external attenuator changes. 0.8.7: steady with FM +/-5 kHz. Open: dBc against known harmonics, UHF and ULTRA range, fundamental switched off, `threads` |
 | Analyzer distortion check (in Harmonic Check) | 0.4.0 | Bench-tested | IFR 1600 at 146.520 MHz, -30 dBm: fundamental 146.5199 MHz, -30.3 dBm; +10 dB internal step (6 to 16 dB), restore reported; H2 -28.3 dBc (+0.0 dB), H3 -44.4 dBc (+0.7 dB), H5 -55.6 dBc (+1.0 dB) stable; H4 inconclusive. CANCEL returned to live measurements. Open: independent verification of auto/manual restore, USB override, suspected-distortion case using a suitable controlled test |
 | RF Calculator (dBm, W, V RMS at 50 ohm; attenuator arithmetic) | 0.4.0 | Bench-tested | Tom confirmed power, voltage and attenuation calculations: 0, +30, +50 and -60 dBm, reverse entry of 5 W, source +36.99 dBm with 40 or 70 dB loss and -30 dBm target. Open: keypad cancel, separate regression check of analyzer settings, unit entry/display edge cases |
 | Repeater tools | | Planned | lightweight workflow, no new measurement: repeater output frequency and offset (standard by band, or typed), then rows that open the existing pages already set: output frequency and level (Signal Hunt), harmonics (Harmonic Check), spurious (Spectral Purity), deviation (FM deviation, when it exists), receiver sensitivity on the input frequency (Receiver Test). No results stored. Never with the transmitter keyed into the generator output. About 0.8-1.2 KB |
 | RF power with external attenuation | | Planned | |
 | Attenuator Profiles (8 named losses, picked with EXT GAIN) | 0.5.0 | Bench-tested | saving, persistence across a power cycle, selection, and clearing of the name on a manual EXT GAIN passed. Profiles survived the update to 0.6.0 (72f57ea). Not tested: `clearconfig` (it would erase the calibration). Deferred: power rating and warnings, SD import/export |
 | Spectral Purity (close-in, 200 kHz / 2 MHz / 20 MHz) | 0.5.0 | Bench-tested | all three spans, carrier loss detected and recovered. IFR 1600 146.520 MHz -30 dBm: carrier -30.3 dBm; recurring peaks at -314.0 and -376.4 kHz, other peaks changed frequency between sweeps. Open: a known spur or sideband level against a reference, a second signal next to the carrier, clamped range. Peak persistence ("Seen n/5") 0.6.0: identifies recurring peaks; displayed peaks sometimes showed 0/5: fixed in 388f697 (every peak of a sweep gets an entry; Seen counts this sweep, so a shown peak is 1/5 or more), regression test passed |
-| FM deviation, live | | Planned | slope detection beside the carrier. Experiments 1 and 3 (2026-12-21) make it look feasible: 9.2 dB swing at +/-5 kHz, 9.0 expected; same swing at 3 kHz audio and at -50 dBm. Noise on the slope is low (Result 7). Next: traces with known FM, step 3 of the plan. Accuracy and speech not established. Design, risks and steps: `docs/fm-deviation-plan.md`. About 2-2.6 KB |
+| FM deviation, live | | Planned | slope detection beside the carrier. Experiments 1 and 3 (2026-12-21) make it look feasible: 9.2 dB swing at +/-5 kHz, 9.0 expected; same swing at 3 kHz audio and at -50 dBm. Noise on the slope is low (Result 7). Traces with known FM (Result 8): 2.4 for 2.5 kHz, 4.9-5.1 for 5 kHz, about 7 % lower at 3 kHz audio. Next: Tom's decision on the recommended design. Accuracy and speech not established. Design, risks and steps: `docs/fm-deviation-plan.md`. About 2-2.6 KB |
 | FM deviation, Bessel test tone | | Planned | possible precision test, separate from live deviation. Experiment 5: nulls at +/-2.4 and +/-5.5 kHz seen, about -34 dB. Method: line fit with a known test tone: narrow sweep, levels of the carrier and sidebands at n x tone frequency, modulation index fitted to the Bessel functions (computed, no table), deviation = index x tone. Shows carrier null points as a cross-check. Upstream MEASURE > FM (-3 dB width) only as a coarse estimate. Single sine tone only, not voice. About 1.5-2 KB. Can be tried first with no code: IFR FM 1 kHz tone, +/-2.405 kHz: the carrier must vanish |
 | CTCSS frequency and deviation | | Planned | no FM demodulator: slope detection (tune 1-2 kHz off the carrier, the RBW filter skirt turns FM into level changes) in zero span, 450 points over 0.5 s = 900 samples/s, tone period from interpolated zero crossings. Frequency possibly good enough to name the tone (adjacent tones 2.4-3.5 Hz apart); deviation would need the filter slope calibrated, likely unreliable. Experiment 4 (2026-12-21): 67.0, 69.3, 100.0 and 250.3 Hz visible at +/-0.6 kHz, about 1 dB swing. Naming the tone, false detections and operation with voice untested; sampling at 900 a second would alias voice onto the tones, see `docs/fm-deviation-plan.md`. After FM deviation. About 1.5-2 KB for frequency only |
 | Receiver Test: receiver sensitivity (12 dB SINAD / 10 dB S/N, squelch opens and closes, MDS) | 0.7.0 | Bench-tested | upstream's low output generator; nominal level at the radio with EXT GAIN profiles, in dBm and uV across 50 ohm; results marked as measured (meter) or judged (by ear, seen). Bench test (7b6f164, IFR 1600): RF off on entry, RF ON/OFF, muting on frequency, modulation, profile changes and on leaving passed; level stepping, profile selection, dBm/uV values, recording and clearing results passed. See the 0.7.0 record. Open: absolute output level accuracy, modulation accuracy, leakage, real receiver sensitivity measurements against the IFR generator |
@@ -39,7 +39,7 @@ Status levels, each one includes the ones before it:
 | Smooth digits | 0.8.3 | Bench-tested | big readings of Signal Hunt, edges calculated from the keypad digits (`docs/toolkit.md`). +320 B. Tom on the device (2026-12-21): the digits look nice; Signal Hunt zero span passed with 0.8.4. Open: stack headroom (`threads`) |
 | PULSE CAL and trigger EXTERNAL left out | 0.8.2 | Implemented | frees 4,560 B (`docs/toolkit.md`). To test: 14 self tests, TRIGGER menu (AUTO, NORMAL, SINGLE in zero span), AUTO SAVE and INTERNALS in their new places, Signal Hunt tone and LISTEN |
 | Toolkit visual style | 0.8.4 | Bench-tested | Signal Hunt since 0.8.1, all Toolkit screens, their keypads and message boxes since 0.8.4 (+136 B; the spectrum and the classic interface keep their colours): charcoal, teal and off-white, flat buttons, warning colours for warnings only, big readings in the keypad digits (`docs/toolkit.md`). +264 B. Tested on the device by Tom (2026-12-21): number keypads, also the moved keys m, u, n and ENTER; the display transitions tested with 0.8.4 passed. Found: DIST CHECK and RESET PEAK stayed grey while usable, fixed in 0.8.5, passed. Open: readability in sunlight, screenshots |
-| Startup & Session Memory | 0.8.0 | Bench-tested | startup screen Toolkit Home (default), Classic or Last Tool ("Start with" row on the home screen); each tool keeps its settings between tools; last tool and its settings kept across power cycles in the RTC backup registers, no flash writes. RF always starts off. Never restored: RF on, results, HOLD, a distortion check, EXT GAIN. +1,096 B flash, +24 B RAM. Bench test with 0.8.4: Signal Hunt came back with its page and frequency; Receiver Test kept its frequency and RF stayed off, but the Toolkit home was shown: fixed in 0.8.5, passed with FM 3k, AM 30 % and CW. **RF off at startup: seen for Receiver Test as Last tool; the classic generator and a preset saved with RF ON (checklist items 4 and 5) are still to be checked on the IFR** |
+| Startup & Session Memory | 0.8.0 | Bench-tested | startup screen Toolkit Home (default), Classic or Last Tool ("Start with" row on the home screen); each tool keeps its settings between tools; last tool and its settings kept across power cycles in the RTC backup registers, no flash writes. RF always starts off. Never restored: RF on, results, HOLD, a distortion check, EXT GAIN. +1,096 B flash, +24 B RAM. Bench test with 0.8.4: Signal Hunt came back with its page and frequency; Receiver Test kept its frequency and RF stayed off, but the Toolkit home was shown: fixed in 0.8.5, passed with FM 3k, AM 30 % and CW. RF off at startup seen on the IFR for Receiver Test as Last tool, and with 0.8.7 for the classic generator and a preset saved with RF ON |
 
 ## Flash budget (after 0.7.0, audit of 2026-12-20)
 
@@ -280,21 +280,34 @@ Observations:
 1. **Harmonic Check on a modulated carrier** alternates between readings and "Measuring...", DIST CHECK goes grey.
    Matches the code: `hc_analyze()` sets all bands up again as soon as one sweep finds the peak more than
    3,125 Hz off, and FM +/-5 kHz does that all the time. No wrong readings, but unusable. Fixed in 0.8.7 with
-   an average over the sweeps (`docs/toolkit.md`), to test on the device.
+   an average over the sweeps (`docs/toolkit.md`), passed on the device.
 2. **FREQ keypad seemed to have no cancel.** It has one, from upstream: the left arrow key on an empty field. Then
-   the frequency stays and RF stays off (from the code, not tested on the device). Proposal: no change to the shared keypad; the
+   the frequency stays and RF stays off (passed with 0.8.7). Proposal: no change to the shared keypad; the
    guide explains it. A visible CANCEL can be looked at if this is not enough.
 3. The tinySA acted oddly late in the 0.8.5 session, battery suspected, no fault described. Watch for it.
 
-Open: cancel in the FREQ keypad with RF ON; real screenshots to compare with `docs/user-guide/images/`.
+Open: real screenshots to compare with `docs/user-guide/images/`.
 No RF measurement is promoted to Validated by these tests.
 
 Pre-release `toolkit-v0.8.7` is on GitHub since 2026-12-21 (`docs/releases/toolkit-v0.8.7.md`), published before
 these tests, as its text says.
 
-Test list for 0.8.7, IFR -30 dBm at 146.520 MHz, Harmonic Check:
-1. Unmodulated: as before, steady, DIST CHECK works.
-2. FM 1 kHz, +/-5 kHz: readings stay, no "Measuring ..." in between, DIST CHECK stays white.
-3. Type 146.550 MHz with the IFR at 146.520: after a few sweeps it shows about 146.520 and measures.
-4. IFR carrier off and on again: not found, then readings return.
-5. 14 self tests.
+## Bench-test record: 0.8.7 (reported 2026-12-22)
+
+IFR 1600, firmware `4881358`. Tom's report and nine traces: `docs/bench-results/0.8.7/`. All tests passed:
+- Harmonic Check, 146.520 MHz, -30 dBm: steady unmodulated and **with FM 1 kHz +/-5 kHz**, DIST CHECK usable. Finds the
+  carrier with 146.550 typed, follows the IFR from 146.520 to 146.550, recovers after carrier off and on. With
+  145.550 typed by mistake it correctly showed FUNDAMENTAL NOT FOUND.
+- Receiver Test, RF ON: FREQ drops the signal while the keypad is open; the left arrow on the empty field closes it, the
+  frequency stays, RF stays off.
+- **RF off after power-on**: classic generator with saved settings, and a startup preset stored with the output on.
+  Seen on the IFR; a very short or weak burst during startup was not measured.
+- 14 self tests with nothing connected.
+
+Observations:
+1. DIST CHECK: a few short flickers right after pressing it, then steady. Minor, open.
+2. Classic ZERO SPAN asks for a frequency, which was confusing. Explained in the user guide.
+3. The input connector is labelled RF.
+
+FM traces: Result 8 in `docs/hardware-experiments.md`; recommended design in `docs/fm-deviation-plan.md`.
+No RF measurement is promoted to Validated by these tests.

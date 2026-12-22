@@ -301,13 +301,64 @@ not known, so this is **not** a drift test.
 **On the carrier**, unmodulated and with FM +/-5 kHz requested: both traces look the same, -30.2 dBm with two
 values. **Not conclusive:** nothing in the FM trace shows that FM was on. FM would touch the edges of the filter
 top twice per audio cycle, about 25 times in the sweep; no such pattern is there. Either the top is flat enough,
-or the IFR was not modulating.
+or the IFR was not modulating. Settled in Result 8: the top is flat enough.
 
 Two further things in the traces, causes unknown:
 - Both carrier traces dip by one step for about 13 readings, four times a sweep, about every 113 readings
   (3.2 ms, about 310 Hz). It is there without FM too, so it comes from the tinySA or the IFR, not from the test.
 - At +35 kHz neighbouring readings are related (correlation 0.48; 0.19 at -70 dBm). The chip may not deliver a
   fully new value for every reading, so the useful rate may be below 35,400 a second.
+
+### Result 8: known FM on the slope (0.8.7)
+
+Reported by Tom on 2026-12-22. IFR 1600 at 146.520 MHz, -30 dBm unless noted, RBW 30 kHz, zero span at 146.550 MHz,
+sweep about 12.7 ms. Traces, Tom's report and two independent calculations: `docs/bench-results/0.8.7/`. Every
+figure in the report was reproduced by `verify.py` there. **Feasibility, not accuracy:** one generator, one
+frequency, two deviations, single sweeps.
+
+Deviation in kHz, calculated from the traces without the first and last reading (see 1 below):
+
+| Trace | Set on the IFR | Half of highest minus lowest | From RMS x 1.41 | Fitted sine |
+|---|---|---|---|---|
+| 02, 03 | 2.5, 1 kHz audio | 2.41, 2.41 | 2.39, 2.38 | 2.37, 2.37 |
+| 04 | 5.0, 1 kHz | 5.08 | 4.88 | 4.86 |
+| 06 | 2.5, **3 kHz** | 2.41 | 2.27 | 2.20 |
+| 07 | 2.5, 1 kHz, **-50 dBm** | 2.55 | 2.42 | 2.41 |
+
+The first column looks better than it is. Its ends are two level steps of 0.5 dB, about 0.5 kHz each, so 02, 03 and 06
+give exactly the same number. In a simulation one sweep of a perfect 2.5 kHz reads up to 2.7.
+
+**FM on the carrier (05): settles Result 7.** With FM proven on by trace 04, the level on the carrier still moves
+by one 0.5 dB step only, 0.39 dB below the unmodulated level on average. AM was not tested.
+
+**1. Smoothing overshoot: mostly one stray reading.** In traces 03, 04, 06 and 07 the last reading does not
+continue the curve: it is 2.2 to 8.7 kHz off. The cause is in upstream's code: the fast series fills all 450 readings,
+but `Si446x_RSSI()` stops using it one reading early (`buf_end = sweep_points - 1`), so the last point is measured
+afterwards, at another moment. It does no harm in normal use. A curve-fit filter turns the jump into a false peak:
+
+| Trace | Set | Curve fit 5, all readings | without the stray one | Curve fit 7, all | without |
+|---|---|---|---|---|---|
+| 03 | 2.5 | 2.67 | 2.49 | 2.62 | 2.52 |
+| 04 | 5.0 | 5.29 | 5.20 | 5.44 | 5.15 |
+| 07 | 2.5 | 2.71 | 2.62 | 2.61 | 2.61 |
+
+About 0.1 kHz of overshoot remains: the filter has negative weights and rounds the corners of the 0.5 dB steps upward.
+
+**2. The offset at -50 dBm: a level error, not a frequency error.** The report assumes the carrier went down by
+19.48 dB, from one marker reading earlier in the session, when the attenuation was probably still automatic. On the
+slope itself the level went down by 20.35 dB. In the 0.8.5 traces the same 20 dB on the IFR gave 20.50 dB. The
+missing 0.9 dB explains the whole offset of -1.09 kHz: with 20.35 dB it is -0.17 kHz, as in trace 02. The
+deviation then reads 2.69 (peak) and 2.55 (RMS) instead of 2.55 and 2.42, so the good peak figure in the first table
+was partly luck. The -50 dBm carrier level was not recorded together with the trace, so this is very likely, not proven.
+
+**3. 3 kHz audio reads 7 to 8 % lower than 1 kHz** (fitted sine; RMS 5 %). The misfit also grows with the speed
+of the signal: 0.21, 0.28 and 0.42 kHz for 02, 04 and 06. Both fit a radio chip that renews its level about every 30 us
+and averages over the last 60 to 80 us: in a simulation that costs 6 to 10 % at 3 kHz and about 1 % at 1 kHz. Not
+proven: the IFR's own deviation may also be lower at 3 kHz. The sine also drifts by about +/-13 us within a
+sweep, too little to lower the reading.
+
+Also seen: the calibration curve is worth about 6 to 7 % per dB of level error, and curves from other sessions change
+the reading by 4 to 5 %.
 
 ### Result 6: backup registers
 

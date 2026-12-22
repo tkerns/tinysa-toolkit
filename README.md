@@ -57,7 +57,7 @@ For the original screens, see the [tinySA wiki](https://tinysa.org/wiki/).
 The current version is **0.8.7**, and it is still in development.
 
 - **Tested:** the tools were tried on a tinySA Ultra ZS405 with an IFR 1600 service monitor as the signal
-  source. The latest change, a steadier Harmonic Check on modulated signals, still needs its test on the device.
+  source. This includes the latest change, a steadier Harmonic Check on modulated signals.
 - **Not established:** measurement accuracy. The readings have not been validated against a reference over their
   full range. For decisions that matter, use a calibrated instrument.
 - **No verdicts:** the Toolkit shows measurements. It does not say whether a transmitter meets a rule.

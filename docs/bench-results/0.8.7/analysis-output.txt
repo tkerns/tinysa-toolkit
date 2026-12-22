@@ -1,0 +1,67 @@
+cal coefficients [-2.98855411e+01 -1.31298718e-01  4.34967019e-04 -3.03725234e-04] cal at carrier nominal -30.125 max -30.125 flat top range -3.459000000020751 1.4389999999764314
+curve residual 0.171575295723285 at 25,30,35 [-37.6418614 -41.6336136 -46.970381 ] slope at 30 -0.9252588289219094
+alternate cal 01_CW_CAL_NEW.csv c0 -29.882641921408492 p25 30 35 [-37.99656677 -41.98034367 -47.26577478] slope -0.9160652932283985 normalized curve difference [-0.59706345 -0.58908814 -0.53775185]
+alternate cal 146520_CW_REPEAT.csv c0 -30.156 p25 30 35 [-38.12186472 -42.07614822 -47.34125947] slope -0.9086894403607744 normalized curve difference [-0.44900331 -0.41153462 -0.33987847]
+alternate cal 14652_CW_30DBM_BASELINE.csv c0 -30.813 p25 30 35 [-38.14485466 -42.06504035 -47.31647585] slope -0.9020534150201535 normalized curve difference [0.18500674 0.25657325 0.34190515]
+21-point LUT at 20..40 kHz: [(20, -34.75), (21, -35.325), (22, -35.875), (23, -36.125), (24, -36.925), (25, -37.625), (26, -38.325), (27, -39.0), (28, -40.025), (29, -40.725), (30, -41.75), (31, -42.5), (32, -43.525), (33, -44.625), (34, -45.925), (35, -46.875), (36, -48.225), (37, -49.375), (38, -50.825), (39, -52.25), (40, -53.825)]
+raw CSV 02_FM25.csv N 450 MHz 146.550003 min/max/mean/std -44.125 -39.625 -41.87388888888889 1.5836837818793414 pkpk 4.5
+LUT halfpp 2.4678492239467857 LUT min/max -2.5454545454545467 2.3902439024390247 LUT 1/99 percentile halfpp 2.4678492239467857 LUT SG5 halfpp 2.533024118738404
+02_FM25.csv shift 0 range -2.5050363259114903 2.323736278595497 offset mean -0.17510539899205343 rate 34864.410378475484 tone-fit 2.373642238905793 residual 0.20785354672264006 bias -0.1638292534418573 rms dev 2.3925667494513934
+  raw: halfpp 2.4144; abs dc-zero peak 2.5050; centered extrema 2.4988; rms 2.3926
+  SG5: halfpp 2.4870; abs dc-zero peak 2.5458; centered extrema 2.6162; rms 2.3868
+  SG7: halfpp 2.5177; abs dc-zero peak 2.5956; centered extrema 2.6339; rms 2.3827
+  avg5: halfpp 2.4144; abs dc-zero peak 2.5050; centered extrema 2.5113; rms 2.3049
+ shift sensitivity -1 peak 2.5789518186361846 fit 2.533959106302836
+ shift sensitivity 1 peak 2.2733528426410086 fit 2.2360176782463372
+ alternate curve 01_CW_CAL_NEW.csv level corrected shift -0.24235807859150782 halfpp 2.528560029689178 fit 2.486147607371481
+ alternate curve 146520_CW_REPEAT.csv level corrected shift 0.030999999999998806 halfpp 2.5199957645367395 fit 2.4780090592603856
+ alternate curve 14652_CW_30DBM_BASELINE.csv level corrected shift 0.6879999999999988 halfpp 2.431041135135869 fit 2.3907391802151485
+raw CSV 03_FM25_REP.csv N 450 MHz 146.550003 min/max/mean/std -44.125 -39.625 -41.839444444444446 1.5783649142290055 pkpk 4.5
+LUT halfpp 2.4678492239467857 LUT min/max -2.5454545454545467 2.3902439024390247 LUT 1/99 percentile halfpp 2.4678492239467857 LUT SG5 halfpp 2.7217068645640072
+03_FM25_REP.csv shift 0 range -2.5050363259114903 2.323736278595497 offset mean -0.13885287628128895 rate 34894.92475576419 tone-fit 2.352038230035299 residual 0.2927603683019748 bias -0.15505796287680712 rms dev 2.3836707949689604
+  raw: halfpp 2.4144; abs dc-zero peak 2.5050; centered extrema 2.4626; rms 2.3837
+  SG5: halfpp 2.6678; abs dc-zero peak 2.9074; centered extrema 2.7740; rms 2.3784
+  SG7: halfpp 2.6174; abs dc-zero peak 2.7949; centered extrema 2.6681; rms 2.3746
+  avg5: halfpp 2.4144; abs dc-zero peak 2.5050; centered extrema 2.4553; rms 2.2922
+ shift sensitivity -1 peak 2.5789518186361846 fit 2.510825646000842
+ shift sensitivity 1 peak 2.2733528426410086 fit 2.2157164760707864
+ alternate curve 01_CW_CAL_NEW.csv level corrected shift -0.24235807859150782 halfpp 2.528560029689178 fit 2.4635198375430676
+ alternate curve 146520_CW_REPEAT.csv level corrected shift 0.030999999999998806 halfpp 2.5199957645367395 fit 2.4554621416504507
+ alternate curve 14652_CW_30DBM_BASELINE.csv level corrected shift 0.6879999999999988 halfpp 2.431041135135869 fit 2.3689945853163903
+raw CSV 04_FM50.csv N 450 MHz 146.550003 min/max/mean/std -47.125 -37.625 -42.059444444444445 3.2315514372137146 pkpk 9.5
+LUT halfpp 5.092592592592592 LUT min/max -5.185185185185183 5.0 LUT 1/99 percentile halfpp 5.092592592592592 LUT SG5 halfpp 5.268791025182001
+04_FM50.csv shift 0 range -5.12663002923027 5.024851732598474 offset mean -0.1121490977463004 rate 34801.40795833719 tone-fit 4.828232459722896 residual 0.49204828497514447 bias -0.12406718737333164 rms dev 4.885243420413175
+  raw: halfpp 5.0757; abs dc-zero peak 5.1266; centered extrema 5.1370; rms 4.8852
+  SG5: halfpp 5.2881; abs dc-zero peak 5.3690; centered extrema 5.3234; rms 4.8847
+  SG7: halfpp 5.4414; abs dc-zero peak 5.7582; centered extrema 5.6499; rms 4.8827
+  avg5: halfpp 4.9212; abs dc-zero peak 4.9616; centered extrema 4.9919; rms 4.7148
+ shift sensitivity -1 peak 5.435094099403811 fit 5.164304628763632
+ shift sensitivity 1 peak 4.771335425072126 fit 4.542162608615897
+ alternate curve 01_CW_CAL_NEW.csv level corrected shift -0.24235807859150782 halfpp 5.297781857623498 fit 5.046122142405537
+ alternate curve 146520_CW_REPEAT.csv level corrected shift 0.030999999999998806 halfpp 5.2688006316261635 fit 5.022674261434431
+ alternate curve 14652_CW_30DBM_BASELINE.csv level corrected shift 0.6879999999999988 halfpp 5.079492850560721 fit 4.843520560109997
+raw CSV 06_FM25_3K.csv N 450 MHz 146.550003 min/max/mean/std -44.125 -39.625 -41.870555555555555 1.5056309944199557 pkpk 4.5
+LUT halfpp 2.4678492239467857 LUT min/max -2.5454545454545467 2.3902439024390247 LUT 1/99 percentile halfpp 2.4678492239467857 LUT SG5 halfpp 2.556068147879994
+06_FM25_3K.csv shift 0 range -2.5050363259114903 2.323736278595497 offset mean -0.17968950214172727 rate 34946.92894880893 tone-fit 2.1875807693072633 residual 0.4295586635209745 bias -0.16904818227534907 rms dev 2.2709529625018505
+  raw: halfpp 2.4144; abs dc-zero peak 2.5050; centered extrema 2.5034; rms 2.2710
+  SG5: halfpp 2.4816; abs dc-zero peak 2.5945; centered extrema 2.5498; rms 2.2474
+  SG7: halfpp 2.4280; abs dc-zero peak 2.5569; centered extrema 2.4736; rms 2.1846
+  avg5: halfpp 1.8282; abs dc-zero peak 1.9295; centered extrema 1.9040; rms 1.6534
+ shift sensitivity -1 peak 2.5789518186361846 fit 2.334857113273808
+ shift sensitivity 1 peak 2.2733528426410086 fit 2.0610773671105322
+ alternate curve 01_CW_CAL_NEW.csv level corrected shift -0.24235807859150782 halfpp 2.528560029689178 fit 2.2913265507687712
+ alternate curve 146520_CW_REPEAT.csv level corrected shift 0.030999999999998806 halfpp 2.5199957645367395 fit 2.2839033229669803
+ alternate curve 14652_CW_30DBM_BASELINE.csv level corrected shift 0.6879999999999988 halfpp 2.431041135135869 fit 2.203531924265659
+raw CSV 07_FM25_M50.csv N 450 MHz 146.550003 min/max/mean/std -64.719 -59.719 -62.23233333333336 1.6884707084617505 pkpk 4.999999999999993
+LUT halfpp 2.581648351648349 LUT min/max -3.476153846153842 1.687142857142856 LUT 1/99 percentile halfpp 2.581648351648349 LUT SG5 halfpp 2.762819427958796
+07_FM25_M50.csv shift -19.475 range -3.526147751033953 1.5724774408116495 offset mean -1.0912922952077706 rate 34834.83225931579 tone-fit 2.3910148499674406 residual 0.2730923910569385 bias -1.1044872948394777 rms dev 2.4180075093686804
+  raw: halfpp 2.5493; abs dc-zero peak 3.5261; centered extrema 2.6638; rms 2.4180
+  SG5: halfpp 2.7109; abs dc-zero peak 3.7494; centered extrema 2.7577; rms 2.4138
+  SG7: halfpp 2.6060; abs dc-zero peak 3.6117; centered extrema 2.6792; rms 2.4109
+  avg5: halfpp 2.4910; abs dc-zero peak 3.5261; centered extrema 2.5397; rms 2.3282
+ alternate curve 01_CW_CAL_NEW.csv level corrected shift -19.71735807859151 halfpp 2.6650872171789732 fit 2.4994609583882195
+ alternate curve 146520_CW_REPEAT.csv level corrected shift -19.444000000000003 halfpp 2.6546276173957377 fit 2.4897724981244553
+ alternate curve 14652_CW_30DBM_BASELINE.csv level corrected shift -18.787000000000003 halfpp 2.5619327929581424 fit 2.403080014580594
+on carrier 05_FM50_CTR.csv mean -30.512777777777778 rms fluct 0.2086079671312131 pp 0.5 levels (array([-30.625, -30.125]), array([349, 101]))
+on carrier CARRIER_CW.csv mean -30.183888888888887 rms fluct 0.161172402134722 pp 0.5 levels (array([-30.625, -30.125]), array([ 53, 397]))
+on carrier CARRIER_FM5K.csv mean -30.178333333333335 rms fluct 0.154344492037203 pp 0.5 levels (array([-30.625, -30.125]), array([ 48, 402]))

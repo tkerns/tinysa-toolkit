@@ -25,3 +25,5 @@ desktop.ini
 # Screenshot generator (*.py is ignored above)
 !tools/screenshots/*.py
 __pycache__/
+# Analysis scripts next to the bench data
+!docs/bench-results/*/*.py

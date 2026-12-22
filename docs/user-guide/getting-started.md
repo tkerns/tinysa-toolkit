@@ -45,4 +45,11 @@ Old readings and EXT GAIN are never restored. The generator output is always off
 Touch **Classic analyzer** on the home screen. To return, open the classic menu and touch **TOOLKIT**, the
 last button.
 
+## Zero span in the original tinySA
+
+Zero span stays on one frequency and shows the level over time. There are two ways in the classic **FREQUENCY** menu:
+
+- **SPAN**, then 0: keeps the center frequency you already have.
+- **ZERO SPAN**: asks for a **frequency**, not a span. Type the frequency you want to watch.
+
 Next: [Connect a transmitter safely](connect-a-transmitter.md)

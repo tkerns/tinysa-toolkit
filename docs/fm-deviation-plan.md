@@ -1,6 +1,6 @@
 # Plan: live FM deviation and CTCSS
 
-Status: **proposal, nothing built.** Based on the bench results in `docs/hardware-experiments.md`
+Status: **proposal, nothing built.** Steps 1 to 3 are done; the recommended design is below. Based on the bench results in `docs/hardware-experiments.md`
 (section Results). Nothing here is an accuracy claim. A reading may only be called accurate after the
 validation in step 5.
 
@@ -35,7 +35,7 @@ per case. It models only what is listed, so it shows which errors matter, not wh
 What follows from it:
 - The 0.5 dB steps are not the main problem.
 - **Noise is**: a raw peak reading comes out about 1 kHz too high. The readings need smoothing first.
-- **The level must be followed**: 1 dB of change is about 5 % of the reading.
+- **The level must be followed**: 1 dB of change is 6 to 7 % of the reading (measured curve; 5 % in this model).
 - **AM reads as deviation**: 5 % AM looks like about 0.5 kHz.
 
 ### With the measured noise (2026-12-21)
@@ -59,6 +59,54 @@ sweeps per case, average reading in kHz:
 - With little noise, smoothing hardly matters: the 0.5 dB steps remain. Decide on real traces.
 - This is still a model. It assumes independent readings and no AM; no accuracy follows from it.
 
+## Recommended design (2026-12-22, after the traces with known FM)
+
+Based on Result 8 in `docs/hardware-experiments.md`. Where it differs from the sections below, this one counts.
+Page **FM DEVIATION**, marked EXPERIMENTAL and **test tones only**: no speech, no CTCSS, no accuracy claim.
+
+**1. Calibrate** on the unmodulated carrier. RBW 30 kHz, attenuation manual and fixed until the page is left.
+- One sweep of 100 kHz. The carrier is the middle between the two points 10 dB down, not the marker: the top is
+  flat for several kHz. On the three correct curves of 0.8.5 that was right within 0.12 kHz.
+- 21 points on **each side**, 20 to 40 kHz, each the average over +/-1.5 kHz, straight lines in between. On the
+  traces this gives the same as the fitted curve within 0.07 kHz. 84 bytes of RAM, nothing stored in flash.
+- Refuse the calibration if a side does not fall steadily or the slope at 30 kHz is not 0.8 to 1.0 dB/kHz.
+- Then two sweeps on the slope: what they read without FM is shown as the floor.
+
+**2. Measure on both sides of the carrier**, in turn. This is the main change. A level change moves both sides the
+same way, a frequency change moves them in opposite ways, so two averages give both. No carrier reading is needed,
+which was the weak point of trace 07. Tried on two unmodulated 0.8.5 traces: 0.02 kHz and 0.36 dB, where one side alone
+would have said 0.42 kHz off frequency. **Not yet tried with FM.**
+- Upstream's fast zero span, unchanged, 4 sweeps a side. **Leave out the last reading of every sweep.**
+- The two sides must agree on the deviation.
+
+**3. Show**, all separate:
+- **Deviation**: half of highest minus lowest, the middle value of the sweeps, **without a filter**
+- **From RMS**, for a sine: steadier, because it uses all readings
+- **Carrier offset** and **level change** since the calibration, never silently removed
+- Up and down peaks around the average
+
+**Why no filter.** The curve fit over 5 is dropped as first choice. On these traces it only adds 0.07 to 0.12 kHz, and on
+the noisy unmodulated trace at -70 dBm it does not help: 0.54 kHz false deviation with and without. An average of 3
+cannot overshoot, but costs 7 % at 3 kHz.
+
+**3 kHz audio** reads about 7 % low. Do not correct it: the cause is not proven. State it on the guide page.
+
+**4. No number, but a reason**, when: not calibrated; a reading leaves the 20-40 kHz curve; the level changed by more
+than 3 dB; the offset is over 2 kHz; the sides, or peak and RMS, differ by more than 15 %; the floor is over
+0.3 kHz. These limits are starting values to test, not results.
+
+**AM** is not covered: it reads as deviation (5 % AM is about 0.5 kHz) and moves both sides alike. A look at the carrier
+itself can show it, because FM moves that by one step only. The limit needs a trace with 10 % AM first.
+
+**Order of work**, each step reviewed before the next:
+1. The calculation alone, in C with whole numbers, no page. Run the compiled code in the PC emulator on the
+   archived traces and compare with `verify.py`: within 0.05 kHz. Nothing to flash.
+2. The page, using that code. Estimated 2.0 to 2.8 KB with the second side; 5,884 B can be spent. Stop and review if the
+   build passes 3 KB.
+3. Bench, short: both sides with 1 kHz at 1.0, 2.5 and 5 kHz, at -30 and -50 dBm; 3 kHz at 2.5; 10 % AM without FM;
+   the IFR moved by 1 kHz on purpose.
+4. Only then decide on the validation (step 5 below) and on speech.
+
 ## Design choices
 
 | Issue | Proposal |
@@ -70,7 +118,7 @@ sweeps per case, average reading in kHz:
 | Unwanted AM | On the carrier, at the flat top of the filter, FM hardly changes the level but AM does. A check there gives an AM figure to warn with |
 | RSSI steps | 0.5 dB is about 0.55 kHz here. Smoothing over a few readings also reduces this |
 | Sampling | Upstream's fast zero span, unchanged. Between two sweeps nothing is measured, so voice peaks are missed: hold the highest peak over several seconds |
-| Peak | A 5-point curve-fit filter, not a plain average (see Smoothing), then the highest and lowest offset. For a test tone also the value from RMS: if the two disagree, noise or distortion is present |
+| Peak | Changed: no filter, see the recommended design. The highest and lowest offset. For a test tone also the value from RMS: if the two disagree, noise or distortion is present |
 | Confidence | No single percentage. Plain states: NOT CALIBRATED, LEVEL CHANGED, AM PRESENT, OUT OF RANGE (swing leaves the calibrated curve), TOO NOISY. No number is shown when the curve does not cover it |
 | Nearby signals | The filter is centred 30 kHz beside the carrier, on or near the next channel. A signal there spoils the reading. Direct sampling at the transmitter avoids most of this; offer the other side too |
 | Input level | Receiver input only through the sampler and attenuators; the existing level warnings and EXT GAIN profiles apply |
@@ -110,7 +158,7 @@ Simulated reading for a real +/-2.5 kHz:
 | | curve fit over 7 | 3.01 | 2.99 | 2.58 | 0.83 |
 
 - **A plain average of 5 is ruled out**: it loses a quarter of a real 3 kHz peak.
-- **Start with the curve fit over 5**, and compare 7 on real data.
+- Curve fit over 5 was the first choice here. **On real traces it did not help**: see the recommended design.
 - **No filter removes the noise error.** With 0.5 dB of noise even the best one still reads about 0.5 kHz
   too high. The unmodulated carrier shows how large this is ("No FM at all"), so it can be measured during
   calibration. Whether subtracting it is reliable must be tested; otherwise show TOO NOISY.
@@ -170,12 +218,12 @@ upstream's trace buffer; the curve takes under 100 B.
 
 1. **Retest 0.8.5** (the four fixes): **done, passed** on 2026-12-21.
 2. **Mostly done** (Result 7 in `docs/hardware-experiments.md`): a and c passed, 446 MHz has the same slope; b is not
-   conclusive, the 30 minute repeat is open. **Short bench session, no new code**, classic zero span, RBW 30 kHz, 146.520 MHz:
+   conclusive (settled by Result 8), the 30 minute repeat is open. **Short bench session, no new code**, classic zero span, RBW 30 kHz, 146.520 MHz:
    a. Noise: IFR unmodulated, on the slope at 146.550 MHz, -30, -50 and -70 dBm: height of the trace.
    b. AM check: on 146.520 MHz itself, FM off, then +/-5 kHz: does the level stay flat?
    c. The slope: static level every 2.5 kHz from +20 to +40 kHz, and from -20 to -40 kHz.
    d. The same slope after 30 minutes, and at 446 MHz.
-3. **Traces to the PC.** Save zero span traces at known deviations and test the calculation on the PC
+3. **Done** (Result 8), with seven of the ten traces; +/-1.0 kHz, -70 dBm and AM are open. **Traces to the PC.** Save zero span traces at known deviations and test the calculation on the PC
    with real data. No flash, and the method can be changed freely. Over USB this needs Tom's go-ahead
    for the exact commands; saving to the SD card is the alternative.
    The smallest useful set, all in **one session**: RBW 30 kHz, IFR -30 dBm unless noted, one CSV each:
