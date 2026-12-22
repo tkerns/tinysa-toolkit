@@ -94,7 +94,8 @@ compiler version, builds `build/tinySA4.bin`, and prints its size and checksum. 
 
 ## Installing
 
-There are no ready-made downloads yet: build the file yourself, then flash it at your own risk.
+Download the `.bin` file from the [releases](https://github.com/tkerns/tinysa-toolkit/releases) and compare its
+checksum with the release notes, or build it yourself. Flash it at your own risk.
 
 1. Keep a copy of the official firmware for your model, so you can go back.
 2. Charge the battery.

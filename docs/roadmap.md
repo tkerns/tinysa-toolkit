@@ -289,6 +289,9 @@ Observations:
 Open: cancel in the FREQ keypad with RF ON; real screenshots to compare with `docs/user-guide/images/`.
 No RF measurement is promoted to Validated by these tests.
 
+Pre-release `toolkit-v0.8.7` is on GitHub since 2026-12-21 (`docs/releases/toolkit-v0.8.7.md`), published before
+these tests, as its text says.
+
 Test list for 0.8.7, IFR -30 dBm at 146.520 MHz, Harmonic Check:
 1. Unmodulated: as before, steady, DIST CHECK works.
 2. FM 1 kHz, +/-5 kHz: readings stay, no "Measuring ..." in between, DIST CHECK stays white.

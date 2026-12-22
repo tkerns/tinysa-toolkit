@@ -1,13 +1,4 @@
-<!--
-DRAFT, not released. Before release:
-[ ] Bench test of 0.8.7 (five checks at the end of docs/roadmap.md) passed
-[ ] RF off at startup checked on the IFR: classic generator, and a preset saved with RF ON
-[ ] "Tested" and "Known limits" below updated with the results
-[ ] Name "tinySA Toolkit" cleared with Erik Kaashoek, if the release is public
-[ ] Tag toolkit-v0.8.7 on commit 4881358, the commit in the firmware file
-[ ] LICENSE attached to the release: it was added to the repository after that commit
-Title: tinySA Toolkit 0.8.7. Mark it as a pre-release. Everything below this comment is the text.
--->
+<!-- The text of the GitHub pre-release toolkit-v0.8.7. Open: bench test of 0.8.7, RF off at startup. -->
 
 The first release of tinySA Toolkit: firmware for the **tinySA Ultra** with simple, task-based RF tools for radio
 amateurs and repeater technicians. The original spectrum analyzer is still included.
@@ -62,7 +53,7 @@ Updating from the SD card has not been tested with this firmware.
 With an IFR 1600 service monitor as the signal source:
 
 - 0.8.6: the display fixes, the generator switching off when FREQ is opened, and all 14 self tests passed.
-- 0.8.7: **[TO FILL IN after the bench test]**. So far the Harmonic Check change was tested only in a PC emulator.
+- 0.8.7: **not tested on a tinySA yet.** Its only change, in Harmonic Check, was tested in a PC emulator.
 
 ## Known limits
 
@@ -75,7 +66,9 @@ With an IFR 1600 service monitor as the signal source:
   measured 24 to 26 %.
 - FM deviation and CTCSS cannot be measured yet.
 - Left out of the official firmware to make room: PULSE CAL and the external trigger.
-- The generator output is designed to be off after every power-on. **[TO CONFIRM: classic generator and a preset saved with RF ON]**
+- The generator output is designed to be off after every power-on. Confirmed on the device for Receiver Test, **not yet
+  for the classic generator or a startup preset saved with the output on**: check it before connecting anything
+  sensitive to the RF port.
 
 ## File
 
