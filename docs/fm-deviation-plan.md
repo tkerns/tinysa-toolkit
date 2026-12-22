@@ -75,8 +75,11 @@ Page **FM DEVIATION**, marked EXPERIMENTAL and **test tones only**: no speech, n
 **2. Measure on both sides of the carrier**, in turn. This is the main change. A level change moves both sides the
 same way, a frequency change moves them in opposite ways, so two averages give both. No carrier reading is needed,
 which was the weak point of trace 07. Tried on two unmodulated 0.8.5 traces: 0.02 kHz and 0.36 dB, where one side alone
-would have said 0.42 kHz off frequency. **Not yet tried with FM.**
-- Upstream's fast zero span, unchanged, 4 sweeps a side. **Leave out the last reading of every sweep.**
+would have said 0.42 kHz off frequency. **Not yet tried with FM.** This only holds while the signal is steady: see
+"Limitation" below.
+- Upstream's fast zero span, unchanged, 4 sweeps a side, **alternating** in the order above, below, below, above, below,
+  above, above, below. **Leave out the last reading of every sweep.**
+- **Stability check**: the average levels of the four sweeps of one side must be within 0.5 dB.
 - The two sides must agree on the deviation.
 
 **3. Show**, all separate:
@@ -93,7 +96,7 @@ cannot overshoot, but costs 7 % at 3 kHz.
 
 **4. No number, but a reason**, when: not calibrated; a reading leaves the 20-40 kHz curve; the level changed by more
 than 3 dB; the offset is over 2 kHz; the sides, or peak and RMS, differ by more than 15 %; the floor is over
-0.3 kHz. These limits are starting values to test, not results.
+0.4 kHz; the signal changed during the measurement (stability check). These limits are starting values to test, not results.
 
 **AM** is not covered: it reads as deviation (5 % AM is about 0.5 kHz) and moves both sides alike. A look at the carrier
 itself can show it, because FM moves that by one step only. The limit needs a trace with 10 % AM first.
@@ -101,11 +104,14 @@ itself can show it, because FM moves that by one step only. The limit needs a tr
 **Order of work**, each step reviewed before the next:
 1. The calculation alone, in C with whole numbers, no page. Run the compiled code in the PC emulator on the
    archived traces and compare with `verify.py`: within 0.05 kHz. Nothing to flash.
-2. The page, using that code. Estimated 2.0 to 2.8 KB with the second side; 5,884 B can be spent. Stop and review if the
-   build passes 3 KB.
-3. Bench, short: both sides with 1 kHz at 1.0, 2.5 and 5 kHz, at -30 and -50 dBm; 3 kHz at 2.5; 10 % AM without FM;
+2. Traces of both sides with FM, and of AM, with 0.8.7. Repeat the first side after the second (above, below, above):
+   minutes pass between saved traces, so a level change in between would look like a carrier offset.
+3. The stability check in `toolkit_fm.c`, tested on the PC.
+4. The page, using that code. Estimated 3.5 to 4.5 KB for the whole tool, of the 5,884 B that can be spent (see Flash).
+   Stop and review if the build passes 4.5 KB.
+5. Bench, short: both sides with 1 kHz at 1.0, 2.5 and 5 kHz, at -30 and -50 dBm; 3 kHz at 2.5; 10 % AM without FM;
    the IFR moved by 1 kHz on purpose.
-4. Only then decide on the validation (step 5 below) and on speech.
+6. Only then decide on the validation (step 5 of "Steps" below) and on speech.
 
 ### Step 1 done: the calculation (2026-12-22)
 
@@ -137,7 +143,38 @@ Found on the way, changes to the design above:
 
 Cost: 2,028 bytes of flash plus a little alignment, 368 bytes of RAM, under 200 bytes of stack, about 40,000 instructions
 a result (about 1 ms). **The estimate for the whole tool was too low:** with a page of 1.5 to 2.5 KB it becomes 3.5 to 4.5 KB
-of the 5,884 B, not 2.0 to 2.8. That leaves little for CTCSS (1.5 to 2.0 KB) and nothing for the other planned tools.
+of the 5,884 B, not 2.0 to 2.8. What that leaves: see Flash.
+
+### Limitation: a level change between the two sides (2026-12-22)
+
+Found in Tom's independent test of `toolkit_fm.c`, reproduced here. The calculation assumes that both sides see the same
+level. If the level changes by 2 dB after the sweeps above and before those below, half of the change is taken for a
+level change and half for a frequency change: **1.1 kHz of false carrier offset, status OK**, 50 times out of 50. In general:
+false offset = half the level change / 0.9 dB per kHz. The deviation itself stays right within 0.1 kHz. From the averages of two
+sides alone this cannot be told from a real offset, so no change of the calculation can repair it.
+
+The remedy is in how the sweeps are taken. Simulated with the unchanged C code (2 x 25 results a case, 2.5 kHz, 1 kHz tone),
+largest false offset in kHz:
+
+| Order (A above, B below) | 2 dB step in the middle | 2 dB step at any moment | 2 dB steady drift | 0.5 dB step at any moment |
+|---|---|---|---|---|
+| AAAA BBBB | **1.11** | 1.09 | 0.64 | 0.29 |
+| AB AB AB AB | 0.03 | 0.28 | 0.17 | 0.08 |
+| **ABBA BAAB** | 0.03 | 0.32 | **0.02** | 0.09 |
+
+- **Alternating alone is not enough**: 0.3 kHz can remain, still often with status OK. It does bring a change into the sweeps of
+  one side, where it can be seen: with AAAA BBBB a step in the middle is invisible.
+- **The check**: highest minus lowest average level of the sweeps of one side. Steady signals gave 0.10 dB at most with 1 and
+  3 kHz tones, 0.32 dB with 300 Hz. A 1 dB step always gave 0.98 dB or more. With 0.5 dB as the limit all steps of 1 dB and
+  the 2 dB drift are refused. Smaller changes can pass and then leave up to about 0.1 kHz.
+- ABBA BAAB is the choice: it cancels a steady drift, and needs 5 changes of side instead of 7.
+- A carrier that jumps by 1 kHz gives the same picture (0.87 dB or more). The page should say SIGNAL CHANGED, not name a cause.
+- **Not caught**: a level that changes in step with the changes of side, and one that changes within a sweep (not simulated).
+- Not measured: the time for a change of side on the tinySA. The longer it takes, the more a signal can change.
+- Cost: 16 bytes of RAM for the averages, an estimated 100 to 150 bytes of flash, within the estimate for the tool.
+
+It also weakens an earlier result: the two 0.8.5 traces of both sides were saved one after the other, so their 0.02 kHz
+does not prove that the level was the same for both.
 
 ## Design choices
 
@@ -236,15 +273,19 @@ the slope method.
 
 | | Bytes |
 |---|---|
-| Used by 0.8.6 | 234,716 |
-| Free | 11,044 |
-| Spendable above the 5 KiB reserve | **5,924** |
-| FM deviation (estimate) | 2,000-2,600 |
+| Used by 0.8.7 | 234,756 |
+| Free | 11,004 |
+| Spendable above the 5 KiB reserve | **5,884** |
+| FM deviation, whole tool (estimate) | 3,500-4,500 |
+| of which the calculation (measured, not in the firmware yet) | 2,028 |
+| Left after FM deviation | about 1,400-2,400 |
 | CTCSS frequency (estimate) | 1,500-2,000 |
-| Left for Repeater Tools and the rest | about 1,300-2,400 |
+| Left after both | about -600 to +900 |
 
-The remaining planned features do not all fit in that. RAM: the measured points are already in
-upstream's trace buffer; the curve takes under 100 B.
+CTCSS only fits if FM deviation stays at the low end. Repeater tools, occupied bandwidth and adjacent channel power need
+another 3 to 4.5 KB and do not fit beside them without removing something. The older estimate of 2,000-2,600 B for FM
+deviation was made before the calculation was written. RAM: the measured points are already in upstream's trace
+buffer; the calculation keeps 368 B, 384 B with the stability check.
 
 ## Steps, each reviewed before the next
 

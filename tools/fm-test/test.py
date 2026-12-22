@@ -321,7 +321,29 @@ def main():
         states, m, _ = run(dev=0., tone=1000, am=am)
         print('       AM %2d %%: peak %.2f rms %.2f %s' % (am * 100, m['peak'], m['rms'], states))
 
-    print('\n7. Size')
+    print('\n7. A level change while the sweeps are taken (known limitation of the C code, not a check of it)')
+    print('     Order of the sweeps, A above and B below. Spread: average levels of the sweeps of one side.')
+    for order in ('AAAABBBB', 'ABABABAB', 'ABBABAAB'):
+        for name, level in (('steady', lambda i, n: 0.), ('2 dB step in the middle', lambda i, n: 2. * (i >= 4)),
+                            ('1 dB step any time', lambda i, n: 1. * (i >= n)), ('2 dB drift', lambda i, n: 2. * i / 7)):
+            offset, spread, passed = [], [], 0
+            for _ in range(20):
+                q, sides, n = (random.random() * .5, random.random() * .5), ([], []), random.randint(1, 7)
+                for i, c in enumerate(order):
+                    side = 'AB'.index(c)
+                    sides[side].append(simulate(tab, side, 2.5, 1000, level=level(i, n), q=q[side]))
+                s, v = chip.result(*sides)
+                mean = [[st.mean(x[:-1]) for x in y] for y in sides]
+                spread.append(max(max(y) - min(y) for y in mean))
+                offset.append(abs(v['offset']))
+                passed += s == 'OK'
+            print('       %s %-24s false offset up to %.2f kHz, status OK %2d of 20, spread %.2f to %.2f dB'
+                  % (order, name, max(offset), passed, min(spread), max(spread)))
+            if order == 'ABBABAAB':
+                check('  the proposed check (0.5 dB) would %s it' % ('accept' if name == 'steady' else 'refuse'),
+                      max(spread) < .5 if name == 'steady' else min(spread) > .5)
+
+    print('\n8. Size')
     own = {n: s for n, s in chip.size.items() if n.startswith('fm_')}
     print('       code %d bytes: %s' % (sum(own.values()), ', '.join('%s %d' % x for x in sorted(own.items()))))
     print('       stack of each function:', ', '.join('%s %d' % x for x in chip.stack.items() if x[0].startswith('fm_')))

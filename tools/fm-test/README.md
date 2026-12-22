@@ -21,6 +21,7 @@ It takes about 5 seconds and ends with an error if a check fails.
 | 4 Both sides with FM | **simulated**: no such traces exist yet |
 | 5 Cases that must not give a number | simulated |
 | 6 AM without FM | simulated, shows a known weakness |
+| 7 Level change between the sweeps | simulated, shows a known limitation and tries the proposed remedy, which is not in the C code yet |
 
 The simulated sweeps have 0.5 dB steps and a late last reading, as the real ones. They use the same slope as the
 calibration, so they show that the calculation is right, not how accurate the tinySA is.

@@ -22,6 +22,10 @@
 // Everything is measured on both sides of the carrier. A level change moves both sides the same way, a
 // frequency change moves them in opposite ways, so the two can be told apart.
 //
+// LIMITATION: that is only true if the level stays the same while the sweeps are taken. 2 dB of change
+// between the two sides reads as 1.1 kHz of carrier offset, with status FM_OK. Nothing here notices it.
+// Before a page uses this: alternate the sides and compare the sweeps of one side (see the plan).
+//
 // Units: frequencies in Hz; levels in 1/256 dB, so a level fits in an int16_t (-128 to +128 dB) and
 // rounding costs almost nothing (the receiver itself has steps of 0.5 dB).
 //
