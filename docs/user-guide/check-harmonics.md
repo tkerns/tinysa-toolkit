@@ -32,9 +32,13 @@ Or let the tinySA look for it: transmit, and touch **AUTO FIND**. Check the freq
 
 ![AUTO FIND asks you to confirm the signal](images/harmonics-confirm.png)
 
+*Simulated readings.*
+
 ## 4. Read the result
 
 ![Harmonic Check results](images/harmonics-result.png)
+
+*Simulated readings.*
 
 Levels are in **dBc**: how far the harmonic is below the fundamental. Here the 2nd harmonic is 51.4 dB
 weaker. More negative is better, and a shorter bar is weaker.
@@ -55,6 +59,8 @@ A strong signal makes harmonics inside the tinySA itself. To check, keep transmi
 **DIST CHECK**. The tinySA adds 10 dB of its own attenuation and measures again, which takes some seconds.
 
 ![Result of the distortion check](images/harmonics-distortion-check.png)
+
+*Simulated readings.*
 
 | Result | It means |
 |---|---|

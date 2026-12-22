@@ -52,6 +52,12 @@ You do this once. The tinySA can then show the level at the transmitter instead 
 
 ## 4. Watch for warnings
 
+This is what a red warning looks like. Here the 30 dB attenuator was forgotten:
+
+![A red warning at the bottom of Harmonic Check](images/input-warning.png)
+
+*Simulated readings.*
+
 | Level at the input | On the screen | What to do |
 |---|---|---|
 | Below -25 dBm | No warning | Carry on |

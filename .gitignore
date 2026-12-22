@@ -22,3 +22,6 @@ desktop.ini
 .megaignore
 # Toolkit user guide pictures (*png is ignored above)
 !docs/user-guide/images/*.png
+# Screenshot generator (*.py is ignored above)
+!tools/screenshots/*.py
+__pycache__/

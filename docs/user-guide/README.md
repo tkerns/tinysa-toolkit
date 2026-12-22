@@ -1,6 +1,6 @@
 # tinySA Toolkit user guide
 
-For the tinySA Ultra with Toolkit 0.8.5. Each page covers one job, from connecting to reading the result.
+For the tinySA Ultra with Toolkit 0.8.6. Each page covers one job, from connecting to reading the result.
 
 > **Before you connect a transmitter:** a 5 W radio is more than 1,000 times stronger than the tinySA's
 > input can take. Read [Connect a transmitter safely](connect-a-transmitter.md) first.
@@ -16,11 +16,12 @@ For the tinySA Ultra with Toolkit 0.8.5. Each page covers one job, from connecti
 | See which signals are on a band | planned |
 | Find the source of interference | planned |
 | Measure how well a receiver hears | planned |
+| See what every screen looks like | [All screens](screens.md) |
 
 ## About the results
 
 - The Toolkit shows measurements. It does not tell you whether a transmitter passes or fails a rule.
 - The accuracy of its measurements has not been fully checked against a reference yet. For decisions that
   matter, compare with a calibrated instrument.
-- The screen pictures are drawn from the firmware's own fonts, colors, and layout, with example values.
-  Your readings will differ.
+- **All readings in the screen pictures are simulated.** The pictures are made on a PC by the firmware's own
+  drawing code, so the screens look like yours, but the values are invented examples, not measurements.
