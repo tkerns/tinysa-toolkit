@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 210" width="760" height="210" font-family="Arial, Helvetica, sans-serif" role="img" aria-label="Leak check: tinySA with RF on, cable and attenuator still connected to each other, but taken off the radio. The radio must not hear the tone.">
+<rect width="760" height="210" fill="#ffffff"/>
+<g stroke="#18454f" stroke-width="4"><path d="M190 95H290"/></g>
+<path d="M480 95H550" stroke="#9a2a1e" stroke-width="3" stroke-dasharray="6 6"/>
+<g fill="#eef4f5" stroke="#18454f" stroke-width="2"><rect x="20" y="50" width="170" height="90" rx="6"/><rect x="290" y="50" width="180" height="90" rx="6"/><rect x="560" y="50" width="180" height="90" rx="6"/></g>
+<g fill="#182028" font-size="17" text-anchor="middle"><text x="105" y="90">tinySA</text><text x="105" y="112" font-size="14" font-weight="bold">RF ON</text><text x="380" y="90">Attenuator</text><text x="380" y="112" font-size="14">still on the cable</text><text x="650" y="90">Radio</text><text x="650" y="112" font-size="14">squelch open</text></g>
+<g fill="#9a2a1e" font-size="15" text-anchor="middle"><text x="515" y="40" font-weight="bold">taken off</text><text x="380" y="182" font-size="16" font-weight="bold">You must hear only noise. If you still hear the tone, it leaks past the cable.</text></g>
+</svg>

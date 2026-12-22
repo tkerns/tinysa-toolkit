@@ -245,6 +245,45 @@ def receiver_on(fw, shot):
     shot('receiver-mark', 'Receiver Test: MARK RESULT')
 
 
+def receiver_setup(fw, frequency, modulation, level):
+    """As in the guide "Test a receiver": attenuator, frequency, MOD, level at the radio. RF stays off."""
+    fw.press(RECEIVER)
+    pick_attenuator(fw, 9, 2)
+    fw.call('set_sweep_frequency', fw.p.debug.number('ST_CENTER'), 0, *hz(frequency))
+    fw.loop()
+    fw.press(*[7] * modulation)           # MOD: from FM 3k, each touch the next one
+    fw.call('set_level', level + 40.0)
+
+
+@screen
+def receiver_marine(fw, shot):
+    receiver_setup(fw, 156_625_000, 0, -93.0)
+    fw.set({'hc.full': 1})
+    fw.loop()
+    shot('receiver-marine-ready', 'Receiver Test: marine channel 72, ready, RF off')
+    fw.press(1)                           # RF ON: in the emulator only
+    fw.set({'rx.have': 0b1111, 'rx.meter': 0, 'rx.mark[0]': -118.0, 'rx.mark[1]': -119.0, 'rx.mark[2]': -122.0,
+            'rx.mark[3]': -124.0, 'hc.full': 1})
+    fw.call('set_level', -124.0 + 40.0)
+    fw.loop()
+    shot('receiver-marine-results', 'Receiver Test: marine channel 72, four results by ear')
+
+
+@screen
+def receiver_level(fw, shot):
+    receiver_setup(fw, 156_625_000, 0, -113.0)
+    fw.press_waiting(5)
+    shot('receiver-level-keypad', 'Receiver Test: typing the level at the radio')
+
+
+@screen
+def receiver_narrow(fw, shot):
+    receiver_setup(fw, 446_000_000, 1, -93.0)
+    fw.set({'hc.full': 1})
+    fw.loop()
+    shot('receiver-narrow-ready', 'Receiver Test: narrow FM on 446.000 MHz, ready, RF off')
+
+
 # ---- Band Scan ---------------------------------------------------------------------------------
 @screen
 def band_scan(fw, shot):

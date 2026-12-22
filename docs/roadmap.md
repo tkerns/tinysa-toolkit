@@ -34,6 +34,9 @@ Status levels, each one includes the ones before it:
 | Signal Hunt BROAD (median noise density in dBm/Hz over a band or custom range, recurring peaks) | 0.6.0 | Bench-tested | passed: responds to HF noise near computers and power supplies. Open: terminated input (reading near the analyzer's own floor), custom range entry and cancel. An estimate, not total noise power |
 | Occupied bandwidth | | Planned | upstream MEASURE > WIDTH (M_WIDTH) as a Toolkit page; about 1-1.5 KB |
 | Adjacent channel power | | Planned | upstream MEASURE > CHANNEL POWER (M_CP) as a Toolkit page; about 1.2-1.8 KB |
+| Receiver Test: name of the result by ear | | Planned | see "Receiver Test: plans" below. A few text changes, with the next change to that page |
+| Receiver Test: wizards | | Planned | see "Receiver Test: plans" below. After FM deviation and CTCSS, only if flash is left |
+| Receiver Test: validation against the IFR 1600 | | Planned | `docs/receiver-sensitivity-validation.md`, with recordings of real receivers at 10, 12 and 14 dB SINAD, and listening tests with several operators. The user guide `docs/user-guide/test-a-receiver.md` stays marked "bench validation pending" until then. No firmware change |
 | Simplified RF generator | 0.7.0 | Bench-tested | the Receiver Test page without MARK: frequency, level at the radio, CW / FM 3k / FM 1.5k / AM 30%, explicit RF ON. All four presets give recognizable signals; frequency +40-60 Hz at 146.520 MHz; FM deviation unsteady with 9-12 % distortion, CW 270 Hz residual deviation, AM 30 % reads 24-26 % (same behavior with the classic generator). Open: level and modulation accuracy |
 | Better touch navigation (tile interface) | | Planned | decided after more use of the form rows |
 | Smooth digits | 0.8.3 | Bench-tested | big readings of Signal Hunt, edges calculated from the keypad digits (`docs/toolkit.md`). +320 B. Tom on the device (2026-12-21): the digits look nice; Signal Hunt zero span passed with 0.8.4. Open: stack headroom (`threads`) |
@@ -182,6 +185,40 @@ Bench checklist (0.8.0):
 8. SAVE SETTINGS off (PRESET): Last tool starts at Toolkit Home; the preference is kept.
 9. Classic analyzer unchanged: the 14 self tests, tinySA-App, the USB `menu` command indices.
 10. Experiment 6 (backup retention: power off 1 min, 1 h, USB connected, firmware update).
+
+## Receiver Test: plans (2026-12-22)
+
+Documentation and planning only. The order of work does not change: FM deviation, then CTCSS.
+
+**Name of the result by ear.** The button "12dB SINAD BY EAR" and the row "12 dB SINAD ... by ear" name a measurement that
+nobody made. Recommended: rename them.
+
+| Now | Proposed |
+|---|---|
+| Button "12dB SINAD BY EAR" | "USABLE TONE BY EAR" |
+| Row "12 dB SINAD", marked by ear | "Usable tone" when judged by ear, "12 dB SINAD" only when read on a meter |
+| "10dB S/N BY EAR" with CW | "USABLE TONE BY EAR" as well |
+
+The row label must change with the kind of result, not only the button: the row is what ends up in a photo or a notebook.
+The METER button keeps its name. Only texts and one condition, a few dozen bytes (estimate). To check: the button and
+row widths, in the emulator. Then update the guide, `docs/toolkit.md` and the pictures. Not a reason for a release of its own.
+
+**Wizards.** A short list "What do you want to test?" on the Receiver Test page. Each choice fills in frequency, MOD, start
+level and step, and leaves RF **off**. The page, the results and the safety rules stay as they are.
+
+| Wizard | Frequency | MOD | Exists already | Still missing |
+|---|---|---|---|---|
+| Marine VHF | 156.625 MHz, ch. 72 | FM 3k | everything | only the preset |
+| Amateur wideband FM | 146.520 MHz | FM 3k | everything | only the preset |
+| Amateur narrowband FM | 446.000 MHz | FM 1.5k | everything | only the preset |
+| AM receiver | typed | AM 30% | the signal | result is 10 dB (S+N)/N, not 12 dB SINAD: the page now says SINAD for AM. AM depth reads 24-26 % |
+| SSB / CW receiver | typed | CW | the signal, 10 dB S/N and MDS | a hint to tune the radio for a 1 kHz tone. Frequency error matters here |
+
+- One table of presets, no new pages and no step-by-step dialogs: the explanation belongs in the user guide.
+- The wizard must not set EXT GAIN: it cannot know which attenuator is connected.
+- Start with the three FM presets. AM only after the result label is right.
+- Flash: not estimated yet. FM deviation and CTCSS may use up everything above the reserve, so decide after them.
+- Until then the guide does the same job with four settings to type.
 
 ## Hardware limits for FM and CTCSS
 

@@ -15,7 +15,7 @@ For the tinySA Ultra with Toolkit 0.8.7. Each page covers one job, from connecti
 | Look for unwanted signals close to a carrier | planned |
 | See which signals are on a band | planned |
 | Find the source of interference | planned |
-| Measure how well a receiver hears | planned |
+| Test how well a marine or amateur radio hears | [Test a receiver](test-a-receiver.md) (bench validation pending) |
 | See what every screen looks like | [All screens](screens.md) |
 
 ## About the results

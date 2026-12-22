@@ -49,6 +49,13 @@ Start with the [user guide](docs/user-guide/README.md):
 - [Getting started](docs/user-guide/getting-started.md)
 - [Connect a transmitter safely](docs/user-guide/connect-a-transmitter.md)
 - [Check harmonics](docs/user-guide/check-harmonics.md)
+- [Test a receiver](docs/user-guide/test-a-receiver.md): how well a marine or amateur radio hears, without a service
+  monitor (bench validation pending)
+
+**Listening examples** for the receiver test, a 1 kHz tone in noise: [10 dB](docs/audio/SINAD-10dB.wav),
+[12 dB](docs/audio/SINAD-12dB.wav) and [14 dB](docs/audio/SINAD-14dB.wav) SINAD, or
+[all three in a row](docs/audio/SINAD-10-12-14dB-comparison.wav). They are computer-made, not recordings of a receiver
+([about these files](docs/audio/README.md)).
 
 For the original screens, see the [tinySA wiki](https://tinysa.org/wiki/).
 

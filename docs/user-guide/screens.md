@@ -120,3 +120,19 @@
 **MARK RESULT** (simulated readings)
 
 ![MARK RESULT](images/receiver-mark.png)
+
+**Marine channel 72, ready**
+
+![Marine channel 72, ready](images/receiver-marine-ready.png)
+
+**Typing the level at the radio**
+
+![Typing the level at the radio](images/receiver-level-keypad.png)
+
+**Marine channel 72, four results by ear** (simulated readings)
+
+![Marine channel 72, four results by ear](images/receiver-marine-results.png)
+
+**Narrowband FM, ready**
+
+![Narrowband FM, ready](images/receiver-narrow-ready.png)

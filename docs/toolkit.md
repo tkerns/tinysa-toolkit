@@ -475,7 +475,9 @@ Limits:
 - Never key the radio while it is connected: its transmit power would go into the generator
   output. A warning only; software cannot prevent it.
 - SINAD and S/N are read on an external meter or by ear; the tinySA does not measure the audio.
-- Validation: compare results with the IFR 1600's generator on the same radio.
+- Validation: compare results with the IFR 1600's generator on the same radio: `docs/receiver-sensitivity-validation.md`.
+
+User guide: `docs/user-guide/test-a-receiver.md`. Listening examples: `docs/audio/`.
 
 ## RF Calculator
 
