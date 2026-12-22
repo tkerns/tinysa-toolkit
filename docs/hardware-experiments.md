@@ -15,8 +15,8 @@ no Toolkit code) before any FM deviation or CTCSS feature is written. Fill in th
 - **Zero span, fast path** (`SI446x_Fill()`, used when the sweep time is below 100 ms, trigger
   AUTO, no averaging, no repeat): all 450 points are read in one burst with interrupts disabled,
   a busy-wait delay between reads (`my_microsecond_delay()`, a hardware timer). Shortest sweep
-  1.8 ms (`MINIMUM_SWEEP_TIME`), about 4 us a sample, so up to about 250,000 readings a second
-  for 450 readings. Each read waits for the chip's CTS (ready) signal, so the spacing can vary
+  1.8 ms according to `MINIMUM_SWEEP_TIME`, but the device needs 12.6-13.5 ms (experiments 1 and 3):
+  about 28-30 us a reading, 33,000-36,000 readings a second. Each read waits for the chip's CTS (ready) signal, so the spacing can vary
   by a few microseconds; unknown how much.
 - **Zero span, 100 ms and longer:** one reading per point in the normal sweep loop, with
   interrupts on; the delay per point is adjusted from the measured sweep time (feedback in
@@ -185,5 +185,99 @@ d. Set 100-110 MHz, then flash the next firmware with tinySA-App (DFU): after th
 
 ## Results
 
-Order: the 0.7.1 regression test first, then the experiments one at a time, each reviewed
-before the next. No feature is implemented before the results are reviewed.
+Reported by Tom on 2026-12-21. IFR 1600 generator directly into the tinySA Ultra at low level, carrier
+146.520 MHz, classic interface of Toolkit 0.8.4, no new measurement code. All values are read from the
+screen or from photographs. They show feasibility; **no measurement is validated by them.**
+Source: Tom's bench record with photographs,
+`docs/bench-results/tinySA-Toolkit-0.8.4-Bench-Record.pdf`. The plan that follows from the results:
+`docs/fm-deviation-plan.md`.
+
+### Result 1: RSSI response
+
+RF level **-50 dBm** (not the -30 dBm planned above), AM 50 %, sine, RBW 100 kHz. The shortest sweep
+was about 13.4-13.5 ms, not 2 ms.
+
+| Tone | Seen | Cycles | Swing | Readings per cycle (calculated) |
+|---|---|---|---|---|
+| 1 kHz | clean | 13-14 | 9-10 dB | 33 |
+| 3 kHz | clean | about 40 | similar | 11 |
+| 5 kHz | recognizable, less regular | about 67 | | 6.7 |
+| 10 kHz | poorly resolved | | | 3.3 |
+| 20 kHz | apparent aliasing | | | 1.7 |
+
+- AM 50 % should swing 9.5 dB (20 log 3): 1 and 3 kHz agree.
+- 450 readings in 13.45 ms is about 33,500 a second, so everything above about 16.7 kHz must alias:
+  this explains 20 kHz.
+- **The RSSI's own bandwidth is not established.** Above 5 kHz the sampling may be the limit.
+
+### Result 2: timing
+
+AM 50 %. Counted by eye, not a precision check.
+
+| Tone | Sweep | Expected | Counted |
+|---|---|---|---|
+| 1 kHz | 50 ms | 50 | about 50, evenly spaced |
+| 100 Hz | 99 ms requested, 98.4 ms actual | 9.8 | about 10 |
+| 100 Hz | 500 ms | 50 | about 50 |
+
+Not done: 10, 99 and 200 ms with 1 kHz, marker times.
+
+### Result 3: slope detection
+
+RBW 30 kHz, IFR at -30 dBm (read as about -30.2 dBm on the carrier). Static levels in zero span,
+unmodulated:
+
+| Tuned to | Beside the carrier | Level |
+|---|---|---|
+| 146.545 MHz | 25 kHz | -37.7 dBm |
+| 146.550 MHz (operating point) | 30 kHz | -41.7 dBm |
+| 146.555 MHz | 35 kHz | -46.7 dBm |
+
+Average slope about 0.9 dB/kHz; 0.8 on the near side and 1.0 on the far side, so it is curved.
+
+| Audio | Deviation | RF level | Swing measured | Expected |
+|---|---|---|---|---|
+| 1 kHz | +/-5.0 kHz | -30 dBm | about 9.2 dB | 9.0 dB (static levels) |
+| 1 kHz | +/-2.5 kHz | -30 dBm | about 4.5-5 dB | 4.5 dB (average slope) |
+| 1 kHz | +/-1.0 kHz | -30 dBm | about 2 dB | 1.8 dB (average slope) |
+| 3 kHz | +/-2.5 kHz | -30 dBm | about 4.5-5 dB | 4.5 dB |
+| 3 kHz | +/-2.5 kHz | -50 dBm | about the same | 4.5 dB |
+
+Actual sweep about 12.6-12.8 ms. Live FM deviation by a calibrated slope looks **feasible**. Not
+established: accuracy, repeatability (part d was not done), other RBW, other frequencies, drift, speech.
+The slope was measured at -30 dBm only; at -50 dBm the same slope is assumed.
+
+### Result 4: CTCSS
+
+Same operating point and RBW 30 kHz, IFR at -50 dBm, tone only, deviation +/-0.6 kHz.
+
+| Tone | Sweep | Expected cycles | Counted |
+|---|---|---|---|
+| 100.0 Hz | 99 ms | 9.9 | about 10, swing about 1 dB |
+| 67.0 Hz | 500 ms | 33.5 | about 33-34 |
+| 69.3 Hz | 500 ms | 34.7 | about 35 |
+| 250.3 Hz | about 99 ms | 24.8 | about 25 |
+
+All four are visible, with clear 0.5 dB steps (1 dB is only two of them). In 500 ms, 67.0 and 69.3 Hz
+differ by about one cycle, so counting by eye cannot name the tone. Untested: automatic
+identification, false detections, a tone together with voice.
+
+### Result 5: Bessel carrier null
+
+IFR at -50 dBm, 1 kHz sine, span 20 kHz, RBW 200 Hz, automatic sweep.
+
+| Deviation | Carrier measured | Relative | Expected |
+|---|---|---|---|
+| none | -50.6 dBm | 0 | 0 |
+| +/-2.4 kHz | about -85 dBm | about -34 dB | null |
+| +/-3.0 kHz | about -62 dBm | about -11.4 dB | -11.7 dB |
+| +/-5.5 kHz | about -85 dBm | about -34 dB | null |
+
+First sideband at +/-2.4 kHz: about -55.6 dBm, -5.0 dB relative; expected -5.7 dB. Second sideband at
++/-3.0 kHz: -56.7 dBm, -6.1 dB relative; expected -6.3 dB. Encouraging, but read from photographs and
+not a calibrated fit of all sidebands.
+
+### Result 6: backup registers
+
+Not run as described. From the 0.8.4 bench test: Signal Hunt with its frequency, and the Receiver Test
+frequency, survived a power cycle. Longer waits, USB connected and a firmware update are open.

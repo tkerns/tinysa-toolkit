@@ -1,0 +1,125 @@
+# Plan: live FM deviation and CTCSS
+
+Status: **proposal, nothing built.** Based on the bench results in `docs/hardware-experiments.md`
+(section Results). Nothing here is an accuracy claim. A reading may only be called accurate after the
+validation in step 5.
+
+Goal: the deviation of a repeater transmitter with voice, through an RF sampler and attenuators.
+
+## How it would work
+
+The receiver gives only a signal level, no demodulated audio. Tuned about 30 kHz beside the carrier
+with RBW 30 kHz, the carrier sits on the slope (skirt) of the filter: when its frequency moves, the
+level moves. Measured slope: about 0.9 dB per kHz. Each level reading is converted back to a frequency
+offset through the measured shape of that slope. The largest offsets, up and down, are the deviation.
+
+One zero span sweep is 450 readings in about 12.7 ms: about 35,000 a second, or 12 per cycle at 3 kHz.
+
+## Simulation
+
+A PC model with the slope through the three static levels of experiment 3 and 0.5 dB steps, 20 sweeps
+per case. It models only what is listed, so it shows which errors matter, not what the tinySA will do.
+
+| Case | Set | Raw peak | From RMS (sine only) |
+|---|---|---|---|
+| 0.5 dB steps only | 1.0 kHz | 0.96 +/-0.14 | 1.00 +/-0.06 |
+| | 2.5 kHz | 2.51 | 2.51 |
+| | 5.0 kHz | 5.00 | 5.01 |
+| plus 0.5 dB RMS noise | 1.0 kHz | **2.06** | 1.30 |
+| | 2.5 kHz | **3.46** | 2.63 |
+| | 5.0 kHz | **5.94** | 5.08 |
+| level changed by -3 / -1 / +1 / +3 dB | 2.5 kHz | 2.19 / 2.39 / 2.64 / 2.99 | same |
+| 5 % / 10 % AM as well | 2.5 kHz | spread +/-0.33 / +/-0.55 | same |
+| 5 % / 10 % AM, no FM | 0 | 0.51 / 0.93 | same |
+
+What follows from it:
+- The 0.5 dB steps are not the main problem.
+- **Noise is**: a raw peak reading comes out about 1 kHz too high. The readings need smoothing first.
+- **The level must be followed**: 1 dB of change is about 5 % of the reading.
+- **AM reads as deviation**: 5 % AM looks like about 0.5 kHz.
+
+## Design choices
+
+| Issue | Proposal |
+|---|---|
+| Calibration | From an unmodulated carrier: find it, then sweep the slope and keep about 20 points in RAM, not in flash. Convert through this curve, not one dB/kHz figure: the slope went from 0.8 to 1.0 dB/kHz within 10 kHz |
+| Calibration on a repeater | It needs a moment without modulation. To test: whether a curve measured once on the IFR still holds at another frequency, level and temperature |
+| Carrier frequency | Measured by the tinySA itself in the calibration, so its own reference error cancels. A later drift moves the operating point: watch the average offset |
+| Level changes | Compare the level on the carrier with the level at calibration, between measurements. Correct small changes; ask for a new calibration after large ones |
+| Unwanted AM | On the carrier, at the flat top of the filter, FM hardly changes the level but AM does. A check there gives an AM figure to warn with |
+| RSSI steps | 0.5 dB is about 0.55 kHz here. Smoothing over a few readings also reduces this |
+| Sampling | Upstream's fast zero span, unchanged. Between two sweeps nothing is measured, so voice peaks are missed: hold the highest peak over several seconds |
+| Peak | Smooth over 3-5 readings (3 kHz audio must survive), then the highest and lowest offset. For a test tone also the value from RMS: if the two disagree, noise or distortion is present |
+| Confidence | No single percentage. Plain states: NOT CALIBRATED, LEVEL CHANGED, AM PRESENT, OUT OF RANGE (swing leaves the calibrated curve), TOO NOISY. No number is shown when the curve does not cover it |
+| Nearby signals | The filter is centred 30 kHz beside the carrier, on or near the next channel. A signal there spoils the reading. Direct sampling at the transmitter avoids most of this; offer the other side too |
+| Input level | Receiver input only through the sampler and attenuators; the existing level warnings and EXT GAIN profiles apply |
+
+The page would carry the word EXPERIMENTAL until step 5 is passed.
+
+## CTCSS frequency, after FM deviation
+
+Same operating point, now for the tone. A Goertzel filter per tone (a small calculation that measures
+one frequency) for each of the 50 tones. The closest two are 2.3 Hz apart (67.0 and 69.3).
+
+Simulated: tone +/-0.6 kHz, voice-like noise filtered at 300 Hz, 0.3 dB noise, each tone once.
+"Margin" is the strongest tone against the median of all.
+
+| Time | Sampling | Voice | Named right | Lowest margin with tone | Highest without tone |
+|---|---|---|---|---|---|
+| 0.5 s | 889 a second, as upstream's slow zero span | +/-4 kHz | 50 of 50 | 4.5 | 3.9 |
+| 1.0 s | 889 a second | +/-4 kHz | 50 of 50 | 6.3 | 3.3 |
+| 0.5 s | 8,000 a second, averaged by 8 | +/-4 kHz | 50 of 50 | 29.4 | 4.9 |
+| 1.0 s | 8,000 a second, averaged by 8 | +/-4 kHz | 50 of 50 | 42.8 | 3.5 |
+
+- **Alias rejection:** at 900 readings a second, voice above 450 Hz folds down onto the tones.
+  Upstream's slow zero span is therefore too close to false detections. Reading at about 8,000 a
+  second and averaging by 8 keeps a wide margin.
+- **It needs a new sampling loop** of about 1 s. That loop is the main risk: it must not disturb USB,
+  touch or the watchdog. RSSI reading itself stays upstream's.
+- **Fixed point:** 1,000 averaged values and 50 tones is 50,000 small steps, little work for this
+  processor. Integers with 14 fraction bits and 64-bit products avoid overflow. The state for 50 tones
+  is about 400 B if it runs live, against 4.5 KB of free RAM.
+- **Rules for naming a tone:** a clear margin, also against the second best tone, the same answer
+  twice, else "no tone". Real voice with content below 300 Hz and DCS signals are not in the model.
+- CTCSS deviation stays out: 0.6 kHz was only about 1 dB, two RSSI steps.
+
+## Bessel method
+
+Kept as a possible precision test with a single tone, not for voice. A guided version could simply
+show the carrier level and tell when it vanishes (+/-2.405 kHz with a 1 kHz tone). It could also check
+the slope method.
+
+## Flash
+
+| | Bytes |
+|---|---|
+| Used by 0.8.5 | 234,692 |
+| Free | 11,068 |
+| Spendable above the 5 KiB reserve | **5,948** |
+| FM deviation (estimate) | 2,000-2,600 |
+| CTCSS frequency (estimate) | 1,500-2,000 |
+| Left for Repeater Tools and the rest | about 1,300-2,400 |
+
+The remaining planned features do not all fit in that. RAM: the measured points are already in
+upstream's trace buffer; the curve takes under 100 B.
+
+## Steps, each reviewed before the next
+
+1. **Retest 0.8.5** (the four fixes, list in `docs/roadmap.md`).
+2. **Short bench session, no new code**, classic zero span, RBW 30 kHz, 146.520 MHz:
+   a. Noise: IFR unmodulated, on the slope at 146.550 MHz, -30, -50 and -70 dBm: height of the trace.
+   b. AM check: on 146.520 MHz itself, FM off, then +/-5 kHz: does the level stay flat?
+   c. The slope: static level every 2.5 kHz from +20 to +40 kHz, and from -20 to -40 kHz.
+   d. The same slope after 30 minutes, and at 446 MHz.
+3. **Traces to the PC.** Save zero span traces at known deviations and test the calculation on the PC
+   with real data. No flash, and the method can be changed freely. Over USB this needs Tom's go-ahead
+   for the exact commands; saving to the SD card is the alternative.
+4. **Experimental FM page** with calibration, live deviation, peak hold and the warnings above. Test
+   tones only.
+5. **Validation against the IFR**: -20 to -60 dBm; +/-1, 2.5, 3.5 and 5 kHz; 300 Hz, 1 kHz and 3 kHz;
+   five readings each, on two days. The worst error found becomes the stated accuracy, or the feature
+   is dropped.
+6. **Speech**, compared with the IFR's peak deviation meter, then on a repeater through the sampler.
+7. **CTCSS frequency**, first on captured data as in step 3.
+
+Stop after step 2 or 3 if the noise or the drift of the slope is too large.

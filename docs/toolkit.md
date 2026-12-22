@@ -11,7 +11,7 @@ Classic main menu (level 0)          MODE screen
   ... MODE, TOOLKIT  ───────┐          ... Calibration Output, tinySA Toolkit ──┐
                             v                                                   v
                  Toolkit home (level 1, full screen)
-                   tinySA Toolkit 0.8.4
+                   tinySA Toolkit 0.8.5
                    Band Scan  >
                    Harmonic Check  >             -> Harmonic Check (below)
                    Spectral Purity >             -> Spectral Purity (below)
@@ -667,6 +667,32 @@ Also fixed: the "From peak" label was partly covered by its value.
 
 Flash +136 B (234,572 B in all, 10.9 KB free; 6,068 B above the 5 KiB reserve), RAM unchanged (heap
 4,544 B), no new warnings.
+
+## Fixes after the 0.8.4 bench test (0.8.5)
+
+The causes below come from the code and match what was seen; the retest on the device is open
+(`docs/roadmap.md`).
+
+1. **Receiver Test did not come back as Last tool.** It did open, but its page was never drawn. A
+   generator with modulation stays inside `sweep()` until the user does something, and the page is drawn
+   after it, by `toolkit_process()`. From the home screen that worked, because the page is drawn in the
+   same pass as the touch; at startup the endless sweep comes first and the home screen stays visible.
+   Signal Hunt receives, so its sweeps end. Fix: `toolkit_startup()` leaves a request (`OP_LEVER`) that
+   ends the first sweep.
+2. **RF stayed on behind the FREQ keypad.** Confirmed in the code: `setting.mute = true` is only a
+   request, carried out by the next `sweep()`. The keypad is modal: it runs in the same thread and
+   returns when it is closed, so there was no next sweep. The audio stopped because the modulation is
+   made in that sweep; the carrier stayed. Fix: `rx_off()` also calls `set_level()`, which stops the
+   transmitter chip and the LO output at once through upstream's own code. Used for FREQ, MOD, EXT GAIN
+   and changes over USB. LEVEL TYPE keeps RF on, as designed: the carrier stays at the old level, without
+   modulation, while that keypad is open.
+3. **DIST CHECK and 4. RESET PEAK looked disabled.** Their colour was chosen when the menu was drawn,
+   before the first valid sweep, and the menu was not drawn again. Fix: `toolkit_process()` compares the
+   state with the last pass and redraws that one button when it changed. No flicker expected: nothing is
+   drawn while the state stays the same.
+
+Flash +120 B (234,692 B in all, 10.8 KB free; 5,948 B above the 5 KiB reserve), RAM +8 B (heap 4,536 B),
+no new warnings.
 
 ## Smooth digits (0.8.3)
 

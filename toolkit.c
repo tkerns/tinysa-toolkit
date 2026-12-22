@@ -456,6 +456,7 @@ static struct {
 
 static void rx_draw(void);
 static void rx_check(void);
+static void rx_off(void);
 static const menuitem_t menu_toolkit_rx[], menu_rx_mark[];
 
 // ---- Attenuator profiles: storage --------------------------------------------------------------
@@ -2068,6 +2069,14 @@ static void hc_stop(void)
   sweep_mode |= SWEEP_ENABLE;
 }
 
+static bool hc_dist_ok(void)              // DIST CHECK can start now
+{
+  return hc.state == HC_MEASURE && hc.valid && dc.phase == DC_OFF;
+}
+
+#define HC_DIST_ITEM  4                   // DIST CHECK in menu_toolkit_harm[], the title is 0
+#define SH_PEAK_ITEM  6                   // RESET PEAK in menu_toolkit_hunt[]
+
 // Called by the sweep thread loop (main.c) after every pass, before the screen is drawn.
 void toolkit_process(bool completed)
 {
@@ -2116,8 +2125,16 @@ void toolkit_process(bool completed)
   }
   if (full || hc.dirty)
     hc_draw(full);
+  // A button that is grey while it cannot be used: DIST CHECK needs a valid fundamental, RESET PEAK a
+  // peak. Those change with the sweeps, not with a touch. Draw that one button again, only when
+  // its state changed: no flicker.
+  static bool grey;
+  const bool was_grey = grey;
+  grey = sh.on ? !sh.peak_ok : !hc_dist_ok();
   if (hc.menu_dirty)
     draw_menu();
+  else if (grey != was_grey && !rx.on && !sp.on)
+    draw_menu_mask(1 << (sh.on ? SH_PEAK_ITEM : HC_DIST_ITEM));
   hc.shown = true;
   hc.full = hc.dirty = hc.menu_dirty = false;
 }
@@ -2227,7 +2244,7 @@ static UI_FUNCTION_ADV_CALLBACK(menu_hc_dist_acb)
     return;
   }
   if (b) {
-    if (hc.state != HC_MEASURE || !hc.valid || dc.phase != DC_OFF)
+    if (!hc_dist_ok())
       b->fg = LCD_DARK_GREY;              // not available now
     tk_label(b, "DIST\nCHECK");
     return;
@@ -2271,10 +2288,8 @@ static UI_FUNCTION_ADV_CALLBACK(menu_hc_gain_acb)
     dc_stop(NULL);
     hc.sweeps = 0;
   }
-  if (rx.on) {                            // Receiver Test: RF off while the profile changes
-    setting.mute = true;
-    dirty = true;
-  }
+  if (rx.on)                              // Receiver Test: RF off while the profile changes
+    rx_off();
   tkp_load();
   menu_push_submenu(menu_tkp_pick);       // a saved profile, or type a value
 }
@@ -2524,6 +2539,17 @@ static void rx_mod_apply(void)            // the modulation preset into upstream
     set_depth(rx_mods[m].depth);
 }
 
+// RF off, now. setting.mute alone is only a request: the hardware follows it in the next sweep(), and
+// that waits until the sweep thread is back from the UI. A keypad is modal (it returns when it is
+// closed), so the carrier stayed on while a frequency was typed. set_level() ends in upstream's
+// set_output_path(), which with mute set stops the transmitter chip and the LO output at once.
+// Only in generator mode, and only from the sweep thread (it uses the SPI bus).
+static void rx_off(void)
+{
+  setting.mute = true;
+  set_level(setting.level);               // the same level; also sets dirty
+}
+
 static void rx_seen(void)                 // the settings as now: changes are found against them
 {
   rx.f = get_sweep_frequency(ST_CENTER);
@@ -2554,9 +2580,7 @@ static void rx_check(void)
   if (get_sweep_frequency(ST_CENTER) != rx.f || setting.modulation != rx.mo
       || setting.modulation_deviation_div100 != rx.dev || setting.modulation_depth_x100 != rx.depth
       || setting.external_gain != rx.gain) {
-    setting.mute = true;
-    dirty = true;
-    set_level(setting.level);             // the output path depends on the frequency
+    rx_off();                             // and the output path of the new frequency
     if (rx.have)
       rx.note = "Results cleared: setup changed.";
     rx.have = 0;
@@ -2693,8 +2717,7 @@ static UI_FUNCTION_ADV_CALLBACK(menu_rx_acb)
     break;
   case RX_B_FREQ:                         // RF off first: no signal on a frequency not chosen
   case RX_B_MOD:
-    setting.mute = true;
-    dirty = true;
+    rx_off();                             // before the keypad opens or the modulation changes
     if (data == RX_B_MOD) {
       rx.mod = (rx.mod + 1) % 4;
       rx_mod_apply();
@@ -3026,7 +3049,13 @@ void toolkit_startup(bool reset)
   case TK_T_HARM:
   case TK_T_PUR:  menu_toolkit_harm_cb(0, tool == TK_T_PUR); break;
   case TK_T_HUNT: menu_toolkit_hunt_cb(0, 0); break;
-  case TK_T_RX:   menu_toolkit_rx_cb(0, 0); break;
+  case TK_T_RX:
+    menu_toolkit_rx_cb(0, 0);
+    // With modulation, sweep() of a generator repeats until the user does something, and only after
+    // it does toolkit_process() draw the page: the Toolkit home stayed on the screen. A request
+    // that is already waiting ends the first sweep (RF is off by then); ui_process() clears it.
+    operation_requested |= OP_LEVER;
+    break;
   }
 }
 

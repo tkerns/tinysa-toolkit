@@ -26,8 +26,9 @@ original spectrum analyzer functionality accessible.
 - 0.7.1 (f8e8dff): flash optimization, kept as the regression reference; its RF regression tests
   are deferred.
 - Milestone 9 (in progress): Startup & Session Memory, toolkit 0.8.0 (RTC backup registers).
-- Next: the 0.7.1/0.8.0 regression tests and the hardware experiments
-  (`docs/hardware-experiments.md`), then FM deviation and CTCSS (pending).
+- Hardware experiments 1-5 done (2026-12-21, `docs/hardware-experiments.md`).
+- Next: retest 0.8.5, then live FM deviation in the steps of `docs/fm-deviation-plan.md` (a proposal
+  until Tom approves it), then CTCSS frequency.
 - Flash goal: at least 5 KB free at project completion.
 - `docs/roadmap.md` is the canonical feature checklist (Planned / Implemented / Bench-tested /
   Validated): update it with every milestone and every test Tom reports.
@@ -142,6 +143,7 @@ a `.bin`/`.hex` byte-identical to the official `tinySA4_v1.4-354-gd17726a` relea
   RAM -96 B (heap 4,544 B).
 - Toolkit 0.8.3 (smooth digits in Signal Hunt): 234,436 B flash (+320 B), 11.1 KB free, RAM unchanged.
 - Toolkit 0.8.4 (style on all Toolkit screens): 234,572 B flash (+136 B), 10.9 KB free, RAM unchanged.
+- Toolkit 0.8.5 (fixes: Receiver Test restore, RF off before keypads, grey buttons): 234,692 B flash (+120 B), 10.8 KB free, heap 4,536 B.
 Report the flash/RAM/stack delta of every change against this baseline.
 
 ## Upstream code facts worth knowing
