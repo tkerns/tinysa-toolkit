@@ -270,6 +270,7 @@ void set_ui_text(char *text)
 
 #ifdef TOOLKIT_VERSION
 static bool toolkit_full_screen(void);  // toolkit.c: the Harmonic Check results page is shown
+static bool toolkit_themed(void);       // toolkit.c: a Toolkit screen is shown, in its own colours
 #endif
 
 bool isFullScreenMode(void) {
@@ -7434,6 +7435,10 @@ void drawMessageBox(const char *header, char *text, uint32_t delay){
   ili9341_drawstring_7x13(header, (LCD_WIDTH-MESSAGE_BOX_WIDTH)/2 + 10, LCD_HEIGHT/2-40 + 5);
   // Draw window
   ili9341_set_background(LCD_FG_COLOR);
+#ifdef TOOLKIT_VERSION
+  if (toolkit_themed())                 // there the button text is as light as LCD_FG_COLOR
+    ili9341_set_background(LCD_BG_COLOR);
+#endif
   ili9341_fill((LCD_WIDTH-MESSAGE_BOX_WIDTH)/2+3, LCD_HEIGHT/2-40+bFONT_STR_HEIGHT+8, MESSAGE_BOX_WIDTH-6, 60-bFONT_STR_HEIGHT-8-3);
   ili9341_drawstring_7x13(text, (LCD_WIDTH-MESSAGE_BOX_WIDTH)/2 + 20, LCD_HEIGHT/2-40 + bFONT_STR_HEIGHT + 8 + 14);
   chThdSleepMilliseconds(delay);

@@ -11,7 +11,7 @@ Classic main menu (level 0)          MODE screen
   ... MODE, TOOLKIT  ───────┐          ... Calibration Output, tinySA Toolkit ──┐
                             v                                                   v
                  Toolkit home (level 1, full screen)
-                   tinySA Toolkit 0.8.3
+                   tinySA Toolkit 0.8.4
                    Band Scan  >
                    Harmonic Check  >             -> Harmonic Check (below)
                    Spectral Purity >             -> Spectral Purity (below)
@@ -205,7 +205,7 @@ measurements), kept conservative:
 | +6 dBm or more | red: above the absolute maximum |
 | 0 dBm or more | red: above the suggested maximum, add attenuation |
 | -10 dBm or more | red: near the suggested maximum, add attenuation |
-| -25 dBm or more | yellow: the analyzer may add its own harmonics |
+| -25 dBm or more | amber: the analyzer may add its own harmonics |
 
 With a warning the page also says that the software cannot protect the input: it sees a level
 only after it has reached the input.
@@ -310,7 +310,7 @@ Measurement, every sweep (one plain sweep of 450 points, automatic RBW: about 1 
 2. **Excluded zone.** The carrier +/-5 RBW (filter skirt), then further out on each side as long
    as the skirt keeps falling (a rise of more than 1 dB ends it: a peak on the skirt) and is above
    the detection level. That skirt follow is limited to 1/10 of the sweep per side; the line
-   "Carrier excluded -a .. +b" gives the actual boundaries, yellow with "(skirt limit hit)" when
+   "Carrier excluded -a .. +b" gives the actual boundaries, amber with "(skirt limit hit)" when
    the limit was reached.
 3. **Peaks.** The 6 strongest peaks outside that zone: a peak rises 5 dB above the last minimum
    and falls 5 dB again (upstream's default peak margin) and is at least 6 dB above the noise
@@ -326,7 +326,7 @@ Measurement, every sweep (one plain sweep of 450 points, automatic RBW: about 1 
    entry once noise peaks had taken all 8, and showed it as 0/5). The count starts again with
    every setup (USE THIS, FUND FREQ, SPAN, re-centring); sweeps without a carrier are not counted.
 4. **Limits of the span.** Near 1 MHz or the top of the frequency range the sweep is cut; the
-   footer then shows the actual range in yellow, "(cut)".
+   footer then shows the actual range in amber, "(cut)".
 
 Limits:
 - The analyzer's own phase noise and spurs are in the measurement and cannot be told apart from
@@ -399,7 +399,7 @@ attenuation (LNA included) changes: readings taken with different settings are n
 Near a strong transmitter auto attenuation can step and reset the peak; a fixed attenuation
 (classic LEVEL menu) avoids that.
 
-**Bar**: -120 to -20 dBm (NARROW), -170 to -70 dBm/Hz (BROAD), the peak as a yellow mark.
+**Bar**: -120 to -20 dBm (NARROW), -170 to -70 dBm/Hz (BROAD), the peak as a white mark.
 
 **TONE** (audio output): 300 Hz at the left end of the bar, 90 Hz higher per 13 pixels (about
 3.4 dB), up to 2910 Hz; silent without a valid reading and on HOLD; it keeps sounding while the
@@ -489,9 +489,9 @@ Power      0 dBm                     touch: enter dBm
   = 50 ohm 223.6mV RMS               touch: enter V RMS (keys m, u)
 Source     +40.0 dBm (10W)           touch: enter dBm
 Atten loss 40.0 dB                   touch: enter dB, positive
-= Est. input +0.0 dBm                result (blue)
+= Est. input +0.0 dBm                result (teal)
 Wanted input -30.0 dBm               touch: enter dBm
-= Atten needed 70.0 dB               result (blue)
+= Atten needed 70.0 dB               result (teal)
 < BACK
 ```
 
@@ -624,7 +624,7 @@ register, not keep the value in a CPU register or drop "unused" writes). A `type
 tk_bk_assert[cond ? 1 : -1]` makes the build fail if the block is not 32 bytes or does not fit
 after upstream's registers: an array of size -1 is a compile error, a cheap static assert.
 
-## Visual style (0.8.1, prototype on Signal Hunt)
+## Visual style (0.8.1 Signal Hunt, 0.8.4 all Toolkit screens)
 
 Charcoal background, off-white readings, blue-grey labels, teal header and level bar, flat slate
 buttons. Amber and red appear only for input level warnings and for the note why a setup screen
@@ -634,13 +634,9 @@ a limitation or warning was changed.
 How it works: every drawing call names a colour by its number (`LCD_BG_COLOR`, ...), and
 `ili9341_set_foreground()` / `ili9341_set_background()` look it up in `config.lcd_palette`. A hook
 there asks `toolkit_color()`, which answers from a second, constant table (`tk_palette`, in flash)
-while the Signal Hunt page is shown, else from `config.lcd_palette`. So upstream's own button code
-draws the side menu in the new colours, no colour of the user's configuration is changed or saved,
-and the classic screens, keypads, form menus, message boxes and other tools look as before.
-Adding a tool to the style means widening the condition in `toolkit_color()` and going through
-that page for warning colours used for other things. A message box on a styled page must be drawn
-with the page switched off, as `hc_out_of_range()` does: upstream draws its text in the button text
-colour on the reading colour, which are the same here.
+while a Toolkit screen is shown (`toolkit_themed()`), else from `config.lcd_palette`. So upstream's
+own code draws the menus and keypads in the new colours, no colour of the user's configuration is
+changed or saved, and the classic interface looks as before.
 
 The level and the "From peak" value use the 16x22 digits of upstream's keypads (`sh_number()`),
 enlarged 2x and 1x, instead of the 10x14 text font enlarged 3x and 2x: less blocky. "From peak" is
@@ -649,6 +645,28 @@ characters of that font that are never drawn (infinity, dB, plus/minus, keypad s
 out of the Toolkit build, and the `KP_` numbers after them move up; the other 21 are unchanged.
 
 Also fixed: the "From peak" label was partly covered by its value.
+
+### All Toolkit screens (0.8.4)
+
+- **In the Toolkit colours:** the pages of Harmonic Check, Spectral Purity, Signal Hunt and Receiver
+  Test; the forms (home, bands, RF Calculator, Attenuator Profiles, EXT GAIN choice); the keypads and
+  message boxes opened from them.
+- **In the classic colours:** the classic interface, and every spectrum: Band Scan with its side menu,
+  and SPECTRUM.
+- **Warning colours:** HOLD and the distortion check are bright instead of yellow. RF ON is amber (the
+  output is live). Range limits, notes and SUSPECT stay amber, level warnings amber or red.
+- **Results** in the RF Calculator and an unsaved profile list are light teal instead of blue, which
+  could not be read on slate.
+- **Digits:** the frequency of Harmonic Check and Spectral Purity in the smooth digits at 1x (22 pixels
+  high, was 28), the level of Receiver Test at 2x (44, was 42).
+- **Message box:** in the Toolkit colours its text would be as light as its window, so
+  `drawMessageBox()` has a hook for a dark window.
+- **Leaving:** upstream repaints only parts of the screen when a menu closes; charcoal would stay
+  between them. `toolkit_process()` therefore clears the screen once when no Toolkit screen is shown
+  any more (`hc_give_back()`).
+
+Flash +136 B (234,572 B in all, 10.9 KB free; 6,068 B above the 5 KiB reserve), RAM unchanged (heap
+4,544 B), no new warnings.
 
 ## Smooth digits (0.8.3)
 

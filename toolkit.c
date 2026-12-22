@@ -633,20 +633,36 @@ static const menuitem_t menu_tkp_pick[];
 // The results page is drawn by this code instead of the spectrum: isFullScreenMode() (ui.c) asks
 // this, so draw_all() and the sweep progress bar leave the screen alone. It is shown while the
 // Harmonic Check side menu is open; with the menu closed the normal spectrum shows.
-static bool toolkit_full_screen(void)
+static bool tk_tool_menu(void)            // a side menu of the running tool is the open menu
 {
   const menuitem_t *m = menu_stack[menu_current_level];
-  return hc.state != HC_OFF && ui_mode == UI_MENU
+  return hc.state != HC_OFF
       && (rx.on ? m == menu_toolkit_rx || m == menu_rx_mark
                 : m == (sh.on ? menu_toolkit_hunt : menu_toolkit_harm));
 }
 
-// The Toolkit's look (prototype: Signal Hunt only): the same colour numbers as upstream, other
-// colours. Every text, fill and button gets its colours from ili9341_set_foreground() and
-// ili9341_set_background() (ili9341.c), which ask this function. So while the page is shown,
-// upstream's own button code draws the side menu in these colours too; everything else (the
-// spectrum, keypads, form menus, message boxes, the other tools) keeps config.lcd_palette, which
-// is never changed (a user can edit and save it). Amber and red are for warnings only.
+static bool toolkit_full_screen(void)
+{
+  return ui_mode == UI_MENU && tk_tool_menu();
+}
+
+// A Toolkit screen is shown: a tool's page, a form (home, bands, calculator, profiles), or a keypad
+// or message box opened from one. The Toolkit home is always level 1 of the menu stack
+// (toolkit_goto()), so the forms and keypads of the classic menus are not meant here, nor is the
+// spectrum of Band Scan and SPECTRUM (menu closed, or a side menu that is not a tool's).
+static bool toolkit_themed(void)
+{
+  return (ui_mode == UI_MENU || ui_mode == UI_KEYPAD)
+      && menu_current_level >= 1 && menu_stack[1] == menu_toolkit
+      && (current_menu_is_form() || tk_tool_menu());
+}
+
+// The Toolkit's look: the same colour numbers as upstream, other colours. Every text, fill and
+// button gets its colours from ili9341_set_foreground() and ili9341_set_background() (ili9341.c),
+// which ask this function. So while a Toolkit screen is shown, upstream's own code draws the menus,
+// keypads and message boxes in these colours too; the classic interface and the spectrum keep
+// config.lcd_palette, which is never changed (a user can edit and save it). A colour not listed
+// here is 0 in the table and comes from config. Amber and red are for warnings only.
 static const uint16_t tk_palette[] = {
   [LCD_BG_COLOR]          = RGB565( 24,  28,  32),   // charcoal
   [LCD_FG_COLOR]          = RGB565(232, 236, 232),   // readings: off-white
@@ -661,11 +677,14 @@ static const uint16_t tk_palette[] = {
   [LCD_FALLEN_EDGE_COLOR] = RGB565( 24,  28,  32),   // tiles with a gap between them
   [LCD_TRACE_1_COLOR]     = RGB565(255, 184,  48),   // warning: amber
   [LCD_LOW_BAT_COLOR]     = RGB565(255,  92,  80),   // serious warning: red
+  [LCD_TRACE_2_COLOR]     = RGB565(112, 208, 216),   // calculated results, not saved yet: light teal
+  [LCD_INPUT_BG_COLOR]    = RGB565( 48,  60,  72),   // the input line of a keypad
+  [LCD_INPUT_TEXT_COLOR]  = RGB565(232, 236, 232),
 };
 
 uint16_t toolkit_color(uint16_t idx)
 {
-  if (sh.on && idx < sizeof tk_palette / sizeof tk_palette[0] && toolkit_full_screen())
+  if (idx < sizeof tk_palette / sizeof tk_palette[0] && tk_palette[idx] && toolkit_themed())
     return tk_palette[idx];
   return config.lcd_palette[idx];
 }
@@ -798,9 +817,9 @@ static int tk_track(freq_t start, freq_t stop, bool acquired)
 
 static void hc_out_of_range(void)
 {
-  hc.state = HC_OFF;                      // the message box in upstream's colours, then all is redrawn
   drawMessageBox("Frequency out of range",
                  config.ultra ? "1 MHz .. analyzer max" : "1 .. 800 MHz, more with ULTRA", 3000);
+  hc.state = HC_OFF;                      // so that hc_set_state() draws the whole page again
   hc.msg = "Frequency out of range.";
   hc_set_state(HC_START);
 }
@@ -1351,7 +1370,7 @@ static void hc_sweep_done(void)
 
 // ---- Results page ----------------------------------------------------------------------------
 // 400 x 320 pixels left of the side menu. Fonts: 10x14 (as the form menus), 7x11 bold (footer),
-// and the 10x14 font doubled for the fundamental frequency.
+// and the 16x22 keypad digits with smooth edges for the main reading (sh_number()).
 
 #define HC_W          (LCD_WIDTH - MENU_BUTTON_WIDTH)
 #define HC_HEADER_H   24
@@ -1363,10 +1382,22 @@ static void hc_sweep_done(void)
 #define HC_ROW_H      21
 #define HC_FOOT_Y     268
 #define HC_FOOT_H     17
+#define HC_RULE_Y     (HC_FOOT_Y - 3)     // line above the footer
 #define HC_COL_FREQ   40
 #define HC_COL_LEVEL  184
 #define HC_BAR_X      296
 #define HC_BAR_W      96
+// Receiver Test page (its big level is where Signal Hunt has it)
+#define RX_UV_Y       104
+#define RX_OUT_Y      124
+#define RX_RANGE_Y    140
+#define RX_HEAD_Y     160
+#define RX_ROW_Y      176
+#define RX_ROW_H      22
+#define RX_COL_LEVEL  136
+#define RX_COL_UV     250
+#define RX_COL_HOW    352
+// Spectral Purity columns
 #define SP_COL_FREQ   30
 #define SP_COL_OFFSET 150
 #define SP_COL_LEVEL  285
@@ -1376,6 +1407,12 @@ static void hc_fill(int y, int h)
 {
   ili9341_set_background(LCD_BG_COLOR);
   ili9341_fill(0, y, HC_W, h);
+}
+
+static void hc_rule(int y)                // a thin line between two parts of a page
+{
+  ili9341_set_background(LCD_GRID_COLOR);
+  ili9341_fill(8, y, HC_W - 16, 1);
 }
 
 // Draw a text at x, then clear from its end to x_end (0: nothing). Values that change every sweep
@@ -1435,81 +1472,6 @@ static int hc_width(const char *s)
   while (*s)
     w += wFONT_GET_WIDTH((uint8_t)*s++);
   return w;
-}
-
-// A big number, right-aligned to x_r so that its unit can stay in one place: the part left of
-// it, where nothing is drawn, is cleared, the number drawn over the old one.
-static void hc_big(int x_r, int y, uint16_t fg, const char *s, int size)
-{
-  int x = x_r - size * hc_width(s);
-  if (x < 8)
-    x = 8;
-  ili9341_set_background(LCD_BG_COLOR);
-  ili9341_fill(0, y, x, size * wFONT_GET_HEIGHT);
-  hc_put(x, y, fg, s, size, 0);
-}
-
-#define HC_FREQ_R     214                 // right end of the big frequency ("5400.0000" fits)
-
-static void hc_draw_big_freq(freq_t f, uint16_t fg)
-{
-  char buf[16];
-  hc_format_freq(buf, sizeof buf, f, "");
-  hc_big(HC_FREQ_R, HC_BIG_Y, fg, buf, 2);
-  hc_put(HC_FREQ_R + 8, HC_BIG_Y + 12, fg, "MHz", 1, 0);
-}
-
-// Input level warnings, from the measured level of the fundamental at the input connector.
-// Limits from the tinySA Ultra specification: +6 dBm absolute maximum (0 dB attenuation),
-// 0 dBm suggested maximum, below -25 dBm for best measurements. The software only sees the
-// level after the signal has reached the input, so it warns; it cannot protect anything.
-static const char *hc_warning(float input, uint16_t *color)
-{
-  *color = LCD_LOW_BAT_COLOR;
-  if (input >= 6.0f)   return "+6 dBm or more at the input: ABOVE ABSOLUTE MAXIMUM!";
-  if (input >= 0.0f)   return "Above the 0 dBm suggested maximum: add attenuation!";
-  if (input >= -10.0f) return "Near the 0 dBm suggested maximum: add attenuation.";
-  *color = LCD_TRACE_1_COLOR;
-  if (input >= -25.0f) return "Above -25 dBm: the analyzer may add own harmonics.";
-  return NULL;
-}
-
-// "At the source: ..." with the attenuator correction, or the note that there is none.
-static void hc_source_text(char *buf, int size, float input, const char *unit)
-{
-  const char *name = tkp_identity();
-  if (setting.external_gain != 0.0f)
-    plot_printf(buf, size, "At the source: %.1f %s  (%s %+.1f dB)",
-                input - setting.external_gain, unit, name ? name : "EXT GAIN", setting.external_gain);
-  else
-    plot_printf(buf, size, "EXT GAIN 0 dB: no attenuator correction");
-}
-
-// Signal Hunt page: what is measured, the level in big digits, the bar with the peak mark, the
-// difference from the peak, then details, the source level, settings and warnings.
-#define SH_INFO_Y     32
-#define SH_BIG_Y      54                  // 2 x 22 = 44 pixels high (Receiver Test: 42)
-#define SH_BAR_Y      108
-#define SH_BAR_H      16
-#define SH_SCALE_Y    128
-#define SH_PEAK_Y     158                 // 22 pixels high
-#define SH_LINE_Y     210
-#define SH_SRC_Y      232
-#define SH_COL_MODE   288                 // tracking, searching ..., the band name
-#define SH_COL_PEAK   270
-
-#define SH_NUM_R      194                 // right end of the big level ("-170.0" fits)
-
-// One piece [a, b) of the bar: the level colour left of w, the empty colour right of it.
-static void sh_bar_part(int a, int b, int w)
-{
-  const int m = w < a ? a : w > b ? b : w;
-  ili9341_set_background(LCD_M_NOISE);
-  if (m > a)
-    ili9341_fill(8 + a, SH_BAR_Y, m - a, SH_BAR_H);
-  ili9341_set_background(LCD_GRID_COLOR);
-  if (b > m)
-    ili9341_fill(8 + m, SH_BAR_Y, b - m, SH_BAR_H);
 }
 
 // Halfway between two colours. pixel_t is RGB565 with its bytes swapped for the display, so swap
@@ -1601,6 +1563,69 @@ static void sh_number(int x0, int x_r, int y, uint16_t fg, const char *s, int si
   }
 }
 
+#define HC_FREQ_R     162                 // right end of the big frequency ("5400.0000" fits)
+
+static void hc_draw_big_freq(freq_t f, uint16_t fg)
+{
+  char buf[16];
+  hc_format_freq(buf, sizeof buf, f, "");
+  sh_number(8, HC_FREQ_R, HC_BIG_Y + 4, fg, buf, 1);
+  hc_text(HC_FREQ_R + 8, HC_BIG_Y + 12, fg, "MHz");
+}
+
+// Input level warnings, from the measured level of the fundamental at the input connector.
+// Limits from the tinySA Ultra specification: +6 dBm absolute maximum (0 dB attenuation),
+// 0 dBm suggested maximum, below -25 dBm for best measurements. The software only sees the
+// level after the signal has reached the input, so it warns; it cannot protect anything.
+static const char *hc_warning(float input, uint16_t *color)
+{
+  *color = LCD_LOW_BAT_COLOR;
+  if (input >= 6.0f)   return "+6 dBm or more at the input: ABOVE ABSOLUTE MAXIMUM!";
+  if (input >= 0.0f)   return "Above the 0 dBm suggested maximum: add attenuation!";
+  if (input >= -10.0f) return "Near the 0 dBm suggested maximum: add attenuation.";
+  *color = LCD_TRACE_1_COLOR;
+  if (input >= -25.0f) return "Above -25 dBm: the analyzer may add own harmonics.";
+  return NULL;
+}
+
+// "At the source: ..." with the attenuator correction, or the note that there is none.
+static void hc_source_text(char *buf, int size, float input, const char *unit)
+{
+  const char *name = tkp_identity();
+  if (setting.external_gain != 0.0f)
+    plot_printf(buf, size, "At the source: %.1f %s  (%s %+.1f dB)",
+                input - setting.external_gain, unit, name ? name : "EXT GAIN", setting.external_gain);
+  else
+    plot_printf(buf, size, "EXT GAIN 0 dB: no attenuator correction");
+}
+
+// Signal Hunt page: what is measured, the level in big digits, the bar with the peak mark, the
+// difference from the peak, then details, the source level, settings and warnings.
+#define SH_INFO_Y     32
+#define SH_BIG_Y      54                  // 2 x 22 = 44 pixels high, also in Receiver Test
+#define SH_BAR_Y      108
+#define SH_BAR_H      16
+#define SH_SCALE_Y    128
+#define SH_PEAK_Y     158                 // 22 pixels high
+#define SH_LINE_Y     210
+#define SH_SRC_Y      232
+#define SH_COL_MODE   288                 // tracking, searching ..., the band name
+#define SH_COL_PEAK   270
+
+#define SH_NUM_R      194                 // right end of the big level ("-170.0" fits)
+
+// One piece [a, b) of the bar: the level colour left of w, the empty colour right of it.
+static void sh_bar_part(int a, int b, int w)
+{
+  const int m = w < a ? a : w > b ? b : w;
+  ili9341_set_background(LCD_M_NOISE);
+  if (m > a)
+    ili9341_fill(8 + a, SH_BAR_Y, m - a, SH_BAR_H);
+  ili9341_set_background(LCD_GRID_COLOR);
+  if (b > m)
+    ili9341_fill(8 + m, SH_BAR_Y, b - m, SH_BAR_H);
+}
+
 static void sh_draw(bool full)
 {
   char buf[64], o1[16], o2[16];
@@ -1609,9 +1634,8 @@ static void sh_draw(bool full)
   // Every part is drawn over the old one, only the rest of its line is cleared (hc_put): no
   // flicker, also at the many updates a second of zero span.
   if (full) {                             // what never changes: lines between the parts, bar scale
-    ili9341_set_background(LCD_GRID_COLOR);
     for (int y = SH_PEAK_Y - 9; y < HC_FOOT_Y; y += 52)
-      ili9341_fill(8, y, SH_BAR_W, 1);
+      hc_rule(y);
     hc_small(8, SH_SCALE_Y, LCD_DARK_GREY, sh.broad ? "-170" : "-120");
     hc_small(8 + SH_BAR_W - 24, SH_SCALE_Y, LCD_DARK_GREY, sh.broad ? "-70" : "-20");
   }
@@ -1789,8 +1813,11 @@ static void hc_draw_row(int k)
   ili9341_set_background(LCD_M_NOISE);
   if (w)
     ili9341_fill(HC_BAR_X, y + 3, w, wFONT_GET_HEIGHT);
+  ili9341_set_background(LCD_GRID_COLOR);
+  if (w < HC_BAR_W)
+    ili9341_fill(HC_BAR_X + w, y + 3, HC_BAR_W - w, wFONT_GET_HEIGHT);
   ili9341_set_background(LCD_BG_COLOR);
-  ili9341_fill(HC_BAR_X + w, y + 3, HC_W - HC_BAR_X - w, wFONT_GET_HEIGHT);
+  ili9341_fill(HC_BAR_X + HC_BAR_W, y + 3, HC_W - HC_BAR_X - HC_BAR_W, wFONT_GET_HEIGHT);
 }
 
 // Footer while a distortion check runs or its result is shown (the line above the warnings).
@@ -1915,8 +1942,8 @@ static void hc_draw(bool full)
     ili9341_set_background(LCD_BRIGHT_COLOR_BLUE);
     ili9341_fill(0, 0, HC_W, HC_HEADER_H);
   }
-  // Header: title and what the measurement is doing, drawn over the blue bar (no clear, no
-  // flicker); between them the end of a longer old status is painted blue.
+  // Header: title and what the measurement is doing, drawn over the header bar (no clear, no
+  // flicker); between them the end of a longer old status is painted over.
   const char *title = rx.on ? "RECEIVER TEST" : sh.on ? "SIGNAL HUNT" : sp.on ? "SPECTRAL PURITY"
                     : "HARMONIC CHECK", *status;
   ili9341_set_background(LCD_BRIGHT_COLOR_BLUE);
@@ -1937,20 +1964,31 @@ static void hc_draw(bool full)
   const int xt = 8 + hc_width(title), xs = HC_W - 8 - hc_width(status);
   if (xs > xt)
     ili9341_fill(xt, 5, xs - xt, wFONT_GET_HEIGHT);
-  // Signal Hunt: HOLD stands out by brightness, the other states are subdued (no warning colour)
-  const bool on = rx.on ? !setting.mute : hc.state == HC_MEASURE && (is_paused() || dc.phase != DC_OFF);
-  if (on != sh.on)
-    ili9341_set_foreground(sh.on ? LCD_DARK_GREY : LCD_TRACE_1_COLOR);
+  // HOLD and the distortion check stand out by brightness, the other states are subdued. Only
+  // RF ON has a warning colour: the generator output is live.
+  if (rx.on) {
+    if (!setting.mute)
+      ili9341_set_foreground(LCD_TRACE_1_COLOR);
+  } else if (hc.state != HC_MEASURE || !(is_paused() || dc.phase != DC_OFF))
+    ili9341_set_foreground(LCD_DARK_GREY);
   ili9341_drawstring_10x14(status, xs, 5);
 
   if (hc.state == HC_MEASURE && (sh.on || rx.on)) {
-    if (rx.on)
+    if (rx.on) {
+      if (full) {
+        hc_rule(RX_HEAD_Y - 5);
+        hc_rule(HC_RULE_Y);
+      }
       rx_draw();
-    else
+    } else
       sh_draw(full);
     return;
   }
   if (hc.state == HC_MEASURE) {
+    if (full) {
+      hc_rule(HC_TABLE_Y - 5);
+      hc_rule(HC_RULE_Y);
+    }
     if (full && sp.on) {
       hc_small(8, HC_TABLE_Y, LCD_DARK_GREY, "#");
       hc_small(SP_COL_FREQ, HC_TABLE_Y, LCD_DARK_GREY, "MHz");
@@ -2005,11 +2043,11 @@ static void hc_draw(bool full)
   }
 }
 
-// The page is no longer shown: clear it once, then upstream draws its own screen. A form menu
-// (Toolkit home, profiles) has cleared the screen itself when it opened.
+// No Toolkit screen is shown any more: clear it once, then upstream draws its own screen. Upstream
+// repaints only parts when a menu closes, so the Toolkit's background would stay between them. A
+// form menu (of the classic interface) has cleared the screen itself when it opened.
 static void hc_give_back(void)
 {
-  hc.shown = false;
   if (UI_OFF || current_menu_is_form())
     return;
   redraw_frame();
@@ -2048,9 +2086,17 @@ void toolkit_process(bool completed)
       hc_sweep_done();
     sh_tone();                            // also while the spectrum is shown
   }
-  if (UI_OFF || !toolkit_full_screen()) { // SPECTRUM, a form menu, or the tool has ended
-    if (hc.shown)
-      hc_give_back();
+  static bool themed;                     // a Toolkit screen was shown in the last pass
+  const bool was = themed;
+  themed = toolkit_themed();
+  if (was && !themed)                     // SPECTRUM, Band Scan's sweep or the classic interface
+    hc_give_back();
+#ifdef __CAPTURE_RLE8__
+  if (themed)
+    capture_verify = true;                // screenshots: also look for colours not in config
+#endif
+  if (UI_OFF || !toolkit_full_screen()) {
+    hc.shown = false;                     // drawn in full when the page comes back
     return;
   }
   // draw_all() leaves REDRAW_AREA set while the page is shown (it draws nothing then): a keypad
@@ -2060,9 +2106,6 @@ void toolkit_process(bool completed)
   const bool full = !hc.shown || hc.full || ((redraw_request & REDRAW_AREA) && !FREQ_IS_CW());
   redraw_request &= ~REDRAW_AREA;
   if (full) {
-#ifdef __CAPTURE_RLE8__
-    capture_verify = true;                // screenshots: also look for colours not in config
-#endif
     // Upstream's side menu leaves parts of its column alone: the title row (a button without a
     // border is not filled) and the bottom 10 lines (cleared only down to NO_WATERFALL). Over the
     // spectrum that is fine, it redraws everything; here its labels would stay. Clear the
@@ -2414,7 +2457,7 @@ static UI_FUNCTION_ADV_CALLBACK(menu_rc_acb)
     else
       tk_f(b->text, sizeof b->text, data == RC_NEEDED && v[data] <= 0 ? "= Atten needed none" : fmt[data], v[data]);
     if (data == RC_INPUT || data == RC_NEEDED)
-      b->fg = LCD_BRIGHT_COLOR_BLUE;      // results: calculated, touch shows what they are not
+      b->fg = LCD_TRACE_2_COLOR;          // results: calculated, touch shows what they are not
     return;
   }
   if (data == RC_INPUT || data == RC_NEEDED) {
@@ -2536,15 +2579,6 @@ static void rx_uv(char *buf, int size, float dbm)
     tk_f(buf, size, "%.2f mV", uv / 1000.0f);
 }
 
-#define RX_UV_Y       100
-#define RX_OUT_Y      124
-#define RX_RANGE_Y    140
-#define RX_HEAD_Y     160
-#define RX_ROW_Y      176
-#define RX_ROW_H      22
-#define RX_COL_LEVEL  136
-#define RX_COL_UV     250
-#define RX_COL_HOW    352
 
 static void rx_draw(void)
 {
@@ -2555,7 +2589,7 @@ static void rx_draw(void)
   hc_line(SH_INFO_Y, LCD_FG_COLOR, buf, 1);
   // The level at the radio, big: grey while RF is off
   tk_f(buf, sizeof buf, "%.1f", radio);
-  hc_big(SH_NUM_R, SH_BIG_Y, setting.mute ? LCD_DARK_GREY : LCD_FG_COLOR, buf, 3);
+  sh_number(0, SH_NUM_R + 4, SH_BIG_Y, setting.mute ? LCD_DARK_GREY : LCD_FG_COLOR, buf, 2);
   hc_text(SH_NUM_R + 10, SH_BIG_Y + 26, LCD_FG_COLOR, "dBm");
   hc_small(SH_NUM_R + 10, SH_BIG_Y + 6, LCD_DARK_GREY, "nominal, at the radio");
   rx_uv(o1, sizeof o1, radio);
@@ -2786,7 +2820,7 @@ static UI_FUNCTION_ADV_CALLBACK(menu_tkp_edit_acb)
     case TKP_E_DELETE: tk_label(b, "Delete this profile"); break;
     default:
       tk_label(b, tkp_dirty ? "SAVE all profiles (not saved)" : "Save all profiles");
-      if (tkp_dirty) b->fg = LCD_BRIGHT_COLOR_BLUE;
+      if (tkp_dirty) b->fg = LCD_TRACE_2_COLOR;
       break;
     }
     return;
