@@ -130,8 +130,7 @@ the Toolkit.
 
 Toolkit additions: Copyright (c) 2026 Tom Kerns.
 
-This is free software under the
-[GNU General Public License](https://www.gnu.org/licenses/gpl-3.0.html), version 3 or later. It comes without any
+This is free software under the [GNU General Public License](LICENSE), version 3 or later. It comes without any
 warranty. The copyright notices are in the source files.
 
 tinySA is a trademark of its respective owner.
