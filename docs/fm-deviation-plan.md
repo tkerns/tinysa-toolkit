@@ -107,6 +107,38 @@ itself can show it, because FM moves that by one step only. The limit needs a tr
    the IFR moved by 1 kHz on purpose.
 4. Only then decide on the validation (step 5 below) and on speech.
 
+### Step 1 done: the calculation (2026-12-22)
+
+`toolkit_fm.c`, compiled with the firmware's compiler and run in the PC emulator: `tools/fm-test/`. **It is not in the
+firmware.** All checks pass, with nine sets of random numbers.
+
+| Real traces, kHz | Set | Peak | From RMS | Average | `verify.py` |
+|---|---|---|---|---|---|
+| 02, 03 | 2.5 | 2.43, 2.43 | 2.42, 2.41 | -0.18, -0.15 | 2.41 / 2.39, 2.38 |
+| 04 | 5.0 | 5.09 | 4.88 | -0.11 | 5.08 / 4.88 |
+| 06, 3 kHz audio | 2.5 | 2.43 | 2.30 | -0.19 | 2.41 / 2.27 |
+| 07, -50 dBm, level from the slope | 2.5 | 2.70 | 2.57 | -0.17 | 2.69 / 2.55 |
+| 0.8.5, no FM, both sides | 0 | 0.14 | 0.02 | -0.13 | |
+
+- The C code agrees with a second program of the same method within 0.001 kHz, with `verify.py` within 0.03 kHz.
+- **Both sides with FM is only simulated**: no such traces exist. There it follows a level change of 2 dB and a carrier
+  1.5 kHz off without an error in the deviation. One result can be 0.2 kHz off, because of the 0.5 dB steps.
+- At -70 dBm the simulated peak reads 0.3 kHz high (worst 0.5); from RMS it is right. **Show RMS beside the peak.**
+- It uses `float`, not whole numbers as planned: this processor calculates them in hardware, and the code is simpler.
+
+Found on the way, changes to the design above:
+- **Calibrating with FM on** can go unnoticed: about 1 in 5 at 2.5 kHz, half at 1 kHz. So the sweeps after the calibration
+  are a check, not only a floor to show: more than 0.4 kHz from RMS refuses the calibration. That found every simulated
+  case from 1 kHz up, and nearly all at 0.5 kHz.
+- 0.4 kHz instead of 0.3 is the smallest difference that counts: a steady carrier between two level steps already gives 0.38.
+- The sides are compared by RMS only. Their peaks can differ by a whole step.
+- **AM is not recognised at all**: 5 % reads as 0.5 kHz and 10 % as 1.0 kHz, with status OK. The page needs the look
+  at the carrier, and the trace with 10 % AM, before anyone relies on it.
+
+Cost: 2,028 bytes of flash plus a little alignment, 368 bytes of RAM, under 200 bytes of stack, about 40,000 instructions
+a result (about 1 ms). **The estimate for the whole tool was too low:** with a page of 1.5 to 2.5 KB it becomes 3.5 to 4.5 KB
+of the 5,884 B, not 2.0 to 2.8. That leaves little for CTCSS (1.5 to 2.0 KB) and nothing for the other planned tools.
+
 ## Design choices
 
 | Issue | Proposal |

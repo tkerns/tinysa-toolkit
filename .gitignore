@@ -24,6 +24,8 @@ desktop.ini
 !docs/user-guide/images/*.png
 # Screenshot generator (*.py is ignored above)
 !tools/screenshots/*.py
+# Test of the FM calculation
+!tools/fm-test/*.py
 __pycache__/
 # Analysis scripts next to the bench data
 !docs/bench-results/*/*.py

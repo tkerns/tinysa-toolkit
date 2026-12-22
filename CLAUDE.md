@@ -29,7 +29,8 @@ original spectrum analyzer functionality accessible.
 - Hardware experiments 1-5 done (2026-12-21, `docs/hardware-experiments.md`).
 - 0.8.5 and 0.8.6 bench tested by Tom (2026-12-21): all fixes passed (`docs/roadmap.md`).
 - 0.8.7 bench tested by Tom (2026-12-22): all passed. FM traces: Result 8 in `docs/hardware-experiments.md`.
-- Next: Tom decides on the recommended FM deviation design (`docs/fm-deviation-plan.md`), then CTCSS frequency.
+- FM deviation: the calculation (`toolkit_fm.c`) is tested on the PC (`tools/fm-test/test.py`, run it after every change)
+  but NOT in the firmware. Next: Tom decides on the page (`docs/fm-deviation-plan.md`), then CTCSS frequency.
 - Fast zero span: the last of the 450 readings is measured later than the rest (upstream); leave it out of calculations.
 - Flash goal: at least 5 KB free at project completion.
 - `docs/roadmap.md` is the canonical feature checklist (Planned / Implemented / Bench-tested /
