@@ -88,6 +88,8 @@ original spectrum analyzer functionality accessible.
 - `upstream-main`: exact mirror of upstream/main. Only fast-forward it; never commit to it.
 - `main`: our work = upstream history + our commits. Take upstream updates with
   `git fetch upstream --tags` then `git merge upstream/main` (merge, never rebase).
+- `README.md` is our own since 2026-12-21, not upstream's: on a merge conflict keep ours. Update its version,
+  status and tool list with every milestone.
 - Keep all upstream tags: the firmware version string comes from `git describe --tags`.
 - `C:\Projects\tinysa-baseline`: a git worktree detached at the upstream commit we are based on,
   used to build the unmodified official firmware for comparison.
