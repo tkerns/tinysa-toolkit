@@ -11,7 +11,7 @@ Classic main menu (level 0)          MODE screen
   ... MODE, TOOLKIT  ───────┐          ... Calibration Output, tinySA Toolkit ──┐
                             v                                                   v
                  Toolkit home (level 1, full screen)
-                   tinySA Toolkit 0.8.6
+                   tinySA Toolkit 0.8.7
                    Band Scan  >
                    Harmonic Check  >             -> Harmonic Check (below)
                    Spectral Purity >             -> Spectral Purity (below)
@@ -180,8 +180,9 @@ Checked every sweep:
   harmonic markers are switched off: no stale values. The first sweep after the setup is not
   used ("Measuring ...").
 - **Centring**: the bands are centred on n times the set frequency. If the measured fundamental
-  is so far off that the 8th harmonic would be more than 25 kHz from its band centre (3.1 kHz at
-  the fundamental), the bands are set up again around the measured frequency.
+  is so far off that the 8th harmonic would be more than 75 kHz from its band centre (9.4 kHz at
+  the fundamental), the bands are set up again around it. Decided on an average over the sweeps, at
+  least 4, so FM does not trigger it (0.8.7).
 - **Noise floor** of each band: the median of its points (found by bisection, no buffer). A CW
   harmonic covers only a few of the about 56 points of a band, so it does not move the median.
 - **Harmonic**: measured when upstream found its peak and it is at least 10 dB above the floor;
@@ -667,6 +668,36 @@ Also fixed: the "From peak" label was partly covered by its value.
 
 Flash +136 B (234,572 B in all, 10.9 KB free; 6,068 B above the 5 KiB reserve), RAM unchanged (heap
 4,544 B), no new warnings.
+
+## Harmonic Check on a modulated carrier (0.8.7)
+
+On the bench Harmonic Check alternated between readings and "Measuring..." when the IFR's FM was on. Cause: with
+FM the strongest point of a sweep lies up to the deviation above or below the carrier, a different side
+each time, and one sweep more than 3.1 kHz off set all bands up again. Each restart centred on such a
+peak, so the opposite one was then 10 kHz off and caused the next.
+
+Now the average offset decides (`hc.drift`: each sweep moves it a quarter of the way). FM cancels out in it, a carrier that is
+really elsewhere does not. The limit is 9.4 kHz instead of 3.1: H8 is then 75 kHz off its centre, inside its
++/-100 kHz band, and upstream searches each harmonic at n times the measured frequency, not at the band
+centre. While the average is outside the limit the page says "Measuring ..." and shows no numbers, for 4 sweeps, then the
+bands move to the average.
+
+Checked with the compiled firmware in the PC emulator, 60 invented sweeps per case, **not on the device yet**:
+
+| Case | Restarts 0.8.6 | 0.8.7 |
+|---|---|---|
+| unmodulated, right frequency | 0 | 0 |
+| FM +/-5 kHz, two sequences | 17 and 23 | 0 |
+| FM, bands centred on one of its peaks | 16 | 0 |
+| unmodulated, typed 30 kHz off | 1 | 1, three sweeps later |
+| FM, typed 30 kHz off | 17 | 1 |
+| carrier off, back 20 kHz higher | 1 | 1, three sweeps later |
+
+This makes the page steady, not the readings right: modulation spreads the energy, so harmonics of a modulated
+carrier still read too low. The measurement needs an unmodulated carrier. FM much wider than +/-5 kHz
+was not tried.
+
+Flash +40 B (234,756 B in all, 10.7 KB free; 5,884 B above the 5 KiB reserve), RAM unchanged, no new warnings.
 
 ## Display fixes found with the screenshot generator (0.8.6)
 

@@ -83,7 +83,7 @@ measuring.
 | FUNDAMENTAL NOT FOUND | Is the transmitter on? Is the typed frequency right? It must be within about 60 kHz |
 | No signal above -60 dBm found | Use less attenuation, but stay below -25 dBm at the input |
 | DIST CHECK is gray | It needs a measured fundamental. Transmit and wait for the first result |
-| It keeps switching between readings and "Measuring..." | The carrier is modulated. Switch the audio, tone and CTCSS off |
+| The frequency and the levels jump around | The carrier is modulated. Switch the audio, tone and CTCSS off |
 | Amber or red warning | Stop transmitting and add attenuation |
 
 The Toolkit does not judge the result. Compare it with the limits that apply to your transmitter and

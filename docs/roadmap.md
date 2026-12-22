@@ -62,6 +62,7 @@ After 0.8.3 (smooth digits, +320 B): 234,436 B used, 11,324 B free, **6,204 B sp
 After 0.8.4 (style on all Toolkit screens, +136 B): 234,572 B used, 11,188 B free, **6,068 B spendable**.
 After 0.8.5 (four fixes, +120 B): 234,692 B used, 11,068 B free, **5,948 B spendable**.
 After 0.8.6 (three display fixes, +24 B): 234,716 B used, 11,044 B free, **5,924 B spendable**.
+After 0.8.7 (Harmonic Check with FM, +40 B): 234,756 B used, 11,004 B free, **5,884 B spendable**.
 Compiler options give nothing safe: `-falign-functions=16` has no effect at `-Og`, `-Os` for the
 Toolkit code alone saves 8 B, LTO or other flags would change upstream's RF timing and the
 reproducible build.
@@ -275,13 +276,11 @@ IFR 1600. Tom's two reports and ten traces: `docs/bench-results/0.8.5-0.8.6/`.
 - EXT GAIN list and Loss row complete with the profiles stored on the device; MARK RESULT and BACK with clean titles.
 - RF mute on FREQ again, no flicker, 14 self tests. The rest of the 0.8.5 list was not repeated on 0.8.6.
 
-Observations, no firmware change yet:
+Observations:
 1. **Harmonic Check on a modulated carrier** alternates between readings and "Measuring...", DIST CHECK goes grey.
    Matches the code: `hc_analyze()` sets all bands up again as soon as one sweep finds the peak more than
-   3,125 Hz off, and FM +/-5 kHz does that all the time. No wrong readings, but unusable. Proposal (first
-   priority, small): set up again only after several sweeps in a row off to the same side by about the same
-   amount. Up to 5 kHz off, H8 is 40 kHz off its centre, still well inside its +/-100 kHz band, so the readings in
-   between stay valid. The guide now asks for an unmodulated carrier.
+   3,125 Hz off, and FM +/-5 kHz does that all the time. No wrong readings, but unusable. Fixed in 0.8.7 with
+   an average over the sweeps (`docs/toolkit.md`), to test on the device.
 2. **FREQ keypad seemed to have no cancel.** It has one, from upstream: the left arrow key on an empty field. Then
    the frequency stays and RF stays off (from the code, not tested on the device). Proposal: no change to the shared keypad; the
    guide explains it. A visible CANCEL can be looked at if this is not enough.
@@ -289,3 +288,10 @@ Observations, no firmware change yet:
 
 Open: cancel in the FREQ keypad with RF ON; real screenshots to compare with `docs/user-guide/images/`.
 No RF measurement is promoted to Validated by these tests.
+
+Test list for 0.8.7, IFR -30 dBm at 146.520 MHz, Harmonic Check:
+1. Unmodulated: as before, steady, DIST CHECK works.
+2. FM 1 kHz, +/-5 kHz: readings stay, no "Measuring ..." in between, DIST CHECK stays white.
+3. Type 146.550 MHz with the IFR at 146.520: after a few sweeps it shows about 146.520 and measures.
+4. IFR carrier off and on again: not found, then readings return.
+5. 14 self tests.

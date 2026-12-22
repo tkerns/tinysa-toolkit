@@ -1,6 +1,6 @@
 # All screens
 
-> **The readings are simulated.** These pictures are made on a PC by the drawing code of Toolkit 0.8.6. The
+> **The readings are simulated.** These pictures are made on a PC by the drawing code of Toolkit 0.8.7. The
 > screens look like the real ones, but the values are invented examples, not measurements.
 
 ## Home and calculator

@@ -235,6 +235,8 @@ static UI_FUNCTION_CALLBACK(menu_toolkit_home_cb)
 #endif
 #define HC_HALF_SPAN      100000U         // Hz, each band is n*f +/- 100 kHz
 #define HC_MIN_FUND       1000000U        // Hz, lowest fundamental
+#define HC_MAX_DRIFT      (HC_HALF_SPAN * 3 / 4 / (HC_HARMONICS + 1))   // Hz, about 9.4 kHz: H8 75 kHz off
+#define HC_SETTLE         4               // sweeps averaged before the bands are moved
 #define HC_FIND_START     1500000U        // Hz, AUTO FIND starts above the 0 Hz LO feedthrough
 #define HC_FIND_ULTRA     1350000000U     // Hz, AUTO FIND stop with ULTRA on (covers 23 cm)
 #define HC_ZOOM_HALF      2000000U        // Hz, AUTO FIND second sweep: peak +/-2 MHz
@@ -261,6 +263,8 @@ static struct {
   bool    full;                           // redraw the whole page
   bool    dirty;                          // new values: redraw the values
   bool    menu_dirty;                     // button labels changed
+  uint8_t seen;                           // sweeps in the average below, up to HC_SETTLE
+  int32_t drift;                          // Hz, average of f_meas - f0 (Harmonic Check)
   const char *msg;                        // a note for the START page (why we are back there)
   freq_t  f0;                             // Hz, the fundamental the bands are set up for
   freq_t  f_meas;                         // Hz, measured fundamental (marker 0, interpolated)
@@ -1270,6 +1274,7 @@ static void hc_analyze(void)
           && i0 > 10 && i0 >= b0->start_index && i0 <= b0->stop_index
           && v[i0] >= hc_floor(b0->start_index, b0->stop_index) + HC_FUND_MIN_DB;
   if (!hc.valid) {
+    hc.seen = 0;                          // also the first sweep after a setup: a new average
     for (int i = 1; i < MARKERS_MAX; i++) // no stale harmonic markers on the spectrum either
       markers[i].enabled = M_DISABLED;
     if (dc_running() && hc.sweeps >= 2) {
@@ -1281,13 +1286,25 @@ static void hc_analyze(void)
   hc.f_meas = markers[0].frequency;       // interpolated by upstream's peak tracking
   hc.in0 = hc_input_level(v[i0]);
   // The bands are centred on n*f0. A carrier off f0 (a typed frequency is rounded) puts harmonic
-  // n n times as far off its band centre: with H8 more than 25 kHz off, a harmonic could fall
-  // outside its band and wrongly show as not detected. Then set the bands up again around the
-  // measured frequency (of the same carrier, inside band 0), and wait for the next sweeps.
-  const freq_t diff = hc.f_meas > hc.f0 ? hc.f_meas - hc.f0 : hc.f0 - hc.f_meas;
-  if (!dc_running() && diff * (HC_HARMONICS + 1) > HC_HALF_SPAN / 4) {   // not during a check
-    hc_measure((hc.f_meas + 50) / 100 * 100);
-    return;
+  // n n times as far off its band centre: H8 could fall outside its band and wrongly show as not
+  // detected. Then set the bands up again around the carrier. With FM the strongest point jumps
+  // up and down by the deviation from sweep to sweep, so one sweep decides nothing: the average
+  // does, in which FM cancels out. The upstream search for the harmonics follows marker 0, so the
+  // readings are good while the average is inside the limit. Outside it: "Measuring" until sure.
+  if (!dc_running()) {                    // not during a check
+    const int32_t d = (int32_t)(hc.f_meas - hc.f0);     // within the band: +/-100 kHz
+    hc.drift = hc.seen ? hc.drift + (d - hc.drift) / HC_SETTLE : d;
+    if (hc.seen < HC_SETTLE)
+      hc.seen++;
+    if (hc.drift > (int32_t)HC_MAX_DRIFT || hc.drift < -(int32_t)HC_MAX_DRIFT) {
+      if (hc.seen == HC_SETTLE) {
+        hc_measure((hc.f0 + hc.drift + 50) / 100 * 100);
+      } else {
+        hc.valid = false;
+        hc.sweeps = 1;
+      }
+      return;
+    }
   }
   for (int k = 0; k < HC_HARMONICS; k++) {
     const band_t *b = &setting.bands[k + 1];

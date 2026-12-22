@@ -28,7 +28,7 @@ original spectrum analyzer functionality accessible.
 - Milestone 9 (in progress): Startup & Session Memory, toolkit 0.8.0 (RTC backup registers).
 - Hardware experiments 1-5 done (2026-12-21, `docs/hardware-experiments.md`).
 - 0.8.5 and 0.8.6 bench tested by Tom (2026-12-21): all fixes passed (`docs/roadmap.md`).
-- Next: Harmonic Check on a modulated carrier (small fix, proposed), traces with known FM (step 3 of
+- Next: test 0.8.7 (Harmonic Check steady with FM), traces with known FM (step 3 of
   `docs/fm-deviation-plan.md`, a proposal until Tom approves it), then CTCSS frequency.
 - Flash goal: at least 5 KB free at project completion.
 - `docs/roadmap.md` is the canonical feature checklist (Planned / Implemented / Bench-tested /
@@ -150,6 +150,7 @@ and look at the pictures: it also finds display faults. See `tools/screenshots/R
 - Toolkit 0.8.4 (style on all Toolkit screens): 234,572 B flash (+136 B), 10.9 KB free, RAM unchanged.
 - Toolkit 0.8.5 (fixes: Receiver Test restore, RF off before keypads, grey buttons): 234,692 B flash (+120 B), 10.8 KB free, heap 4,536 B.
 - Toolkit 0.8.6 (display fixes: note colour, cut-off EXT GAIN texts, MARK title): 234,716 B flash (+24 B), 10.8 KB free, RAM unchanged.
+- Toolkit 0.8.7 (Harmonic Check with FM: average before a restart): 234,756 B flash (+40 B), 10.7 KB free, RAM unchanged.
 Report the flash/RAM/stack delta of every change against this baseline.
 
 ## Upstream code facts worth knowing

@@ -1,6 +1,6 @@
 # tinySA Toolkit user guide
 
-For the tinySA Ultra with Toolkit 0.8.6. Each page covers one job, from connecting to reading the result.
+For the tinySA Ultra with Toolkit 0.8.7. Each page covers one job, from connecting to reading the result.
 
 > **Before you connect a transmitter:** a 5 W radio is more than 1,000 times stronger than the tinySA's
 > input can take. Read [Connect a transmitter safely](connect-a-transmitter.md) first.
