@@ -8,6 +8,9 @@ technicians. The original spectrum analyzer is still there, one touch away.
 Instead of setting span, bandwidth, markers and attenuation by hand, you pick a job: check a transmitter's
 harmonics, look for unwanted signals, follow interference, or test how well a receiver hears.
 
+> **Beta: still in development.** The tools work and are tested on one tinySA Ultra (ZS405), but the accuracy of the
+> measurements is not validated yet. Found a problem? [Report it here](https://github.com/tkerns/tinysa-toolkit/issues).
+
 > **This is an unofficial project**, based on the [tinySA firmware](https://github.com/erikkaashoek/tinySA) by
 > Erik Kaashoek. It is not made, supported or endorsed by the makers of the tinySA.
 
