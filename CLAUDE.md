@@ -79,13 +79,14 @@ original spectrum analyzer functionality accessible.
   send commands that change config, calibration or flash (e.g. `saveconfig`, `clearconfig`,
   `reset dfu`, `fwupdate`, calibration commands).
 - NEVER read, modify, move or overwrite Tom's original firmware/flash backups.
-- Never commit firmware binaries (.bin/.hex/.dfu/.elf) to git, and never publish them.
-- Never push. Tom does all pushing. The GitHub repo stays private unless Tom says otherwise.
+- Never commit firmware binaries (.bin/.hex/.dfu/.elf) to git. They are published only as GitHub release files, by Tom.
+- Never push. Tom does all pushing. Tom decided on 2026-12-23 to make the GitHub repo public: write every file and
+  commit message for public readers, with no private data.
 - Keep the GPL v3 license headers and copyright notices in all upstream files.
 
 ## Repository layout
 
-- Remotes: `origin` = private github.com/tkerns/tinysa-toolkit; `upstream` =
+- Remotes: `origin` = github.com/tkerns/tinysa-toolkit; `upstream` =
   erikkaashoek/tinySA (fetch only, push URL set to DISABLED).
 - `upstream-main`: exact mirror of upstream/main. Only fast-forward it; never commit to it.
 - `main`: our work = upstream history + our commits. Take upstream updates with
