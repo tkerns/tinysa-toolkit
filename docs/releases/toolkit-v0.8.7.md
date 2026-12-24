@@ -36,7 +36,10 @@ unmodulated carrier for correct harmonic levels.
 
 ## Install
 
-1. Keep a copy of the official firmware for your model, so you can go back. Charge the battery.
+**New to this? Follow the [step-by-step guide](https://github.com/tkerns/tinysa-toolkit/blob/main/docs/install.md)**, with backup,
+old firmware and how to go back. In short:
+
+1. Charge the battery. Save a backup with **Tools > Firmware update > Save flash** in tinySA-App (in DFU mode, see 3).
 2. Download `tinySA4_toolkit-0.8.7-4881358.bin` and compare its checksum with the one below.
 3. Hold the jog button while switching on. The screen stays black: this is DFU mode.
 4. Connect USB and write the file with your usual tinySA update program. **Never choose "full chip erase" or

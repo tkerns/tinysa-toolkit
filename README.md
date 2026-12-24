@@ -14,6 +14,24 @@ harmonics, look for unwanted signals, follow interference, or test how well a re
 > **Never connect a transmitter directly to the tinySA.** A 5 W radio is more than 1,000 times stronger than
 > its input can take. Read [Connect a transmitter safely](docs/user-guide/connect-a-transmitter.md) first.
 
+## Install
+
+**[Step-by-step installation guide](docs/install.md)**, for Windows, with backup and how to go back.
+
+1. Run **CONFIG > SELF TEST** on your tinySA Ultra and note the result.
+2. Download [tinySA-App](http://dfu.tinydevices.org/tinySA/Windows/), the official Windows program, and the Toolkit `.bin` file
+   from the [releases](https://github.com/tkerns/tinysa-toolkit/releases).
+3. Start DFU mode: hold the jog switch while switching on. The screen stays black.
+4. In tinySA-App, open **Tools > Firmware update** and click **Save flash**. This is your backup: keep it.
+5. Choose the Toolkit file with **Browse**, tick **Verify** and click **Upload**.
+6. Switch off and on, and run **SELF TEST** again.
+
+- **Old firmware on your tinySA?** You do not have to update it first. You may need to run **LEVEL CAL** once afterwards:
+  [what to expect](docs/install.md#do-i-need-to-update-old-firmware-first).
+- **Which tinySA?** Only the **Ultra**. Tested on a ZS405; the Ultra+ models ZS406 and ZS407 are untested. Not for the
+  original tinySA (basic).
+- **Want to go back?** Upload the [official firmware](docs/install.md#go-back-to-the-official-firmware) in the same way.
+
 ## The tools
 
 | Tool | What it does |
@@ -76,6 +94,7 @@ the test status of each feature.
 ## Hardware
 
 - **Works on:** tinySA Ultra (STM32F303, 480 x 320 screen). Tested only on a ZS405, hardware V0.4.5.1.1.
+- **Untested:** the Ultra+ models ZS406 and ZS407. The official firmware uses the same file for them.
 - **Does not work on:** the original tinySA (basic).
 
 Two rarely used functions of the official firmware were left out to make room: PULSE CAL and the external
@@ -98,21 +117,6 @@ scripts/fw-make.sh
 The version number comes from the official tags, so the build needs `upstream`. The script checks the
 compiler version, builds `build/tinySA4.bin`, and prints its size and checksum. It never touches the tinySA.
 [Building the firmware](docs/compiling.md) lists the tools to install and where the script looks for them.
-
-## Installing
-
-Download the `.bin` file from the [releases](https://github.com/tkerns/tinysa-toolkit/releases) and compare its
-checksum with the release notes, or build it yourself. Flash it at your own risk.
-
-1. Keep a copy of the official firmware for your model, so you can go back.
-2. Charge the battery.
-3. Put the tinySA in DFU mode: hold the jog button while switching it on. The screen stays black.
-4. Connect USB and write the `.bin` file with your usual tinySA update program. **Never choose "full chip
-   erase" or "mass erase"**: that deletes your calibration.
-5. Switch off and on, then run **CONFIG > SELF TEST** with nothing connected to the RF port.
-
-If the screen stays black afterwards, see
-[If flashing fails halfway](docs/compiling.md#if-flashing-fails-halfway-black-screen).
 
 ## For developers
 

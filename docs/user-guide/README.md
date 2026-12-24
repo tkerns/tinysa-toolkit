@@ -9,6 +9,7 @@ For the tinySA Ultra with Toolkit 0.8.7. Each page covers one job, from connecti
 
 | Job | Page |
 |---|---|
+| Install the Toolkit, make a backup, go back | [Install the Toolkit](../install.md) |
 | Learn the screens and buttons | [Getting started](getting-started.md) |
 | Connect a transmitter without damaging the tinySA | [Connect a transmitter safely](connect-a-transmitter.md) |
 | Check a transmitter for harmonics | [Check harmonics](check-harmonics.md) |
