@@ -51,8 +51,12 @@ The [official tinySA-App guide](https://tinysa.org/wiki/pmwiki.php?n=Main.TinySA
 
 ## 3. Download the Toolkit
 
-1. Open the [releases page](https://github.com/tkerns/tinysa-toolkit/releases) and download the newest `.bin` file, for
-   example `tinySA4_toolkit-0.8.7-4881358.bin`.
+You need **one file**, and no GitHub account.
+
+1. Open the [releases page](https://github.com/tkerns/tinysa-toolkit/releases). Under the newest release, open **Assets** and
+   click the file that ends in **`.bin`**, for example `tinySA4_toolkit-0.8.7-4881358.bin`.
+
+   You do not need "Source code (zip)", "Source code (tar.gz)" or the green **Code** button: those are for programmers.
 2. Check that the file arrived complete. Open PowerShell in the download folder:
 
    ```

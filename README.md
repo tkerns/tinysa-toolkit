@@ -22,8 +22,8 @@ harmonics, look for unwanted signals, follow interference, or test how well a re
 **[Step-by-step installation guide](docs/install.md)**, for Windows, with backup and how to go back.
 
 1. Run **CONFIG > SELF TEST** on your tinySA Ultra and note the result.
-2. Download [tinySA-App](http://dfu.tinydevices.org/tinySA/Windows/), the official Windows program, and the Toolkit `.bin` file
-   from the [releases](https://github.com/tkerns/tinysa-toolkit/releases).
+2. Download [tinySA-App](http://dfu.tinydevices.org/tinySA/Windows/), the official Windows program, and the Toolkit from the
+   [releases](https://github.com/tkerns/tinysa-toolkit/releases): only the file that ends in `.bin`, not "Source code".
 3. Start DFU mode: hold the jog switch while switching on. The screen stays black.
 4. In tinySA-App, open **Tools > Firmware update** and click **Save flash**. This is your backup: keep it.
 5. Choose the Toolkit file with **Browse**, tick **Verify** and click **Upload**.
